@@ -7,6 +7,10 @@ import PwaInstallPrompt from '../SRC/Components/PwaInstallPrompt';
 import { AuthProvider } from '../SRC/Context/AuthContext';
 import { ThemeProvider } from '../SRC/Context/ThemeContext';
 import { loadAppIconFonts } from '../SRC/utils/iconFonts';
+import { installWebAlert } from '../SRC/utils/webAlert';
+
+// Alert.alert is a no-op on react-native-web; show real dialogs instead.
+installWebAlert();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
