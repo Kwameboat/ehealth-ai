@@ -1,0 +1,86 @@
+# Deploy eHealth AI on Coolify
+
+One container runs everything on a single domain:
+
+```
+https://your-domain  →  PWA (Expo web build)
+                     →  /api/*            REST API
+                     →  /admin            Admin console
+                     →  /app-config.js    runtime config (API secret + URL)
+                     →  /whatsapp-webhook, /api/payments/webhook
+```
+
+The image is built from the root [`Dockerfile`](./Dockerfile). The SQLite database lives in `/app/data`, so that path **must** be on a persistent volume.
+
+---
+
+## Option A: Dockerfile build pack (simplest)
+
+1. Coolify → **Projects** → your project → **+ New** → **Resource** → **Public/Private Repository (GitHub App)** → `Kwameboat/ehealth-ai`.
+2. **Branch:** the branch you deploy from (e.g. `main`).
+3. **Build Pack:** `Dockerfile` · **Base Directory:** `/` · **Dockerfile location:** `/Dockerfile`.
+4. **Ports Exposes:** `3000`.
+5. **Domains:** e.g. `https://www.ehealthaigh.com` (Coolify issues the TLS certificate).
+6. **Persistent Storage** → **+ Add** → **Volume mount**: name `ehealth-data`, destination path **`/app/data`**.
+7. **Environment Variables**: add the variables listed below.
+8. **Deploy**.
+
+## Option B: Docker Compose build pack
+
+Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The volume and healthcheck are already defined. Fill in the variables Coolify lists, set the domain on the `ehealth` service (port 3000), and deploy.
+
+---
+
+## Environment variables
+
+| Variable | Required | Notes |
+|----------|----------|-------|
+| `APP_API_SECRET` | ✅ | Long random string. Served to the PWA at runtime, so you don't need to rebuild when you change it. |
+| `JWT_SECRET` | ✅ | Long random string (`openssl rand -hex 32`). |
+| `ADMIN_PASSWORD` | ✅ | Admin console password. |
+| `ADMIN_USERNAME` | | Defaults to `admin`. |
+| `GEMINI_API_KEY` | ✅ for AI | Google AI Studio key. |
+| `GEMINI_MODEL` | | Defaults to `gemini-2.5-flash`. |
+| `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` | for payments | `sk_live_…` / `pk_live_…` |
+| `PAYSTACK_CALLBACK_URL` | for payments | `https://your-domain/payment/callback.html` |
+| `PUBLIC_APP_URL` | optional | Public URL, e.g. `https://www.ehealthaigh.com`. If you leave it empty, the request host is used. |
+| `ALLOWED_ORIGINS` | optional | Only needed when *another* site calls this API. Same-domain requests are always allowed. |
+| `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME`, `WHATSAPP_WEBHOOK_SECRET` | optional | WhatsApp bot. |
+
+Already set in the image (don't change these unless you know why): `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000`, `DATABASE_PATH=/app/data/medassistant.db`, `WEB_DIST_PATH=/app/dist`.
+
+**Build-time variables** (tick "Build Variable" in Coolify, optional): `EXPO_PUBLIC_SITE_URL` (canonical URL used for SEO and the sitemap, default `https://www.ehealthaigh.com`) and `EXPO_PUBLIC_GOOGLE_SITE_VERIFICATION`.
+
+---
+
+## After the first deploy
+
+```bash
+curl https://your-domain/api/health      # {"status":"ok","db":true,"dbPath":"/app/data/medassistant.db",...}
+curl https://your-domain/app-config.js   # apiUrl should be your domain
+```
+
+Then open `https://your-domain/admin` and log in.
+
+Update the webhooks:
+
+| Service | URL |
+|---------|-----|
+| Paystack | `https://your-domain/api/payments/webhook` |
+| WhatsApp (Evolution) | `https://your-domain/whatsapp-webhook` |
+
+### Migrating the existing database
+
+1. Deploy once so the volume exists, then **stop** the app in Coolify.
+2. On the Coolify server, copy your old `medassistant.db` into the volume:
+   ```bash
+   docker volume ls | grep ehealth-data            # find the full volume name
+   docker run --rm -v <volume-name>:/data -v "$PWD":/src alpine \
+     cp /src/medassistant.db /data/medassistant.db
+   ```
+3. Start the app again.
+
+### Notes
+
+- Run **one** instance. SQLite is file-based, so don't scale the service to more than one replica.
+- Auto-deploy: enable it in Coolify (GitHub App) so every push to the branch redeploys. The old cPanel and Railway GitHub workflows still run on pushes to `main`. Disable or delete them (`.github/workflows/`) once you've moved to Coolify.

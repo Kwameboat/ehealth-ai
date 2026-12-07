@@ -34,6 +34,8 @@ npx expo start --web
 
 ## Production
 
+**Coolify / Docker:** see [COOLIFY.md](./COOLIFY.md). One container serves the PWA, API and admin.
+
 See [DEPLOY.md](./DEPLOY.md) for GitHub → cPanel deployment, PWA install prompt, and smoke tests.
 
 ```bash

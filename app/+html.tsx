@@ -124,6 +124,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="mobile-web-app-capable" content="yes" />
         <meta httpEquiv="Content-Security-Policy" content="upgrade-insecure-requests" />
 
+        {/* Runtime config (API secret + URL) served by backend/server.js */}
+        <script src="/app-config.js" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="icon" href="/favicon.png" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />

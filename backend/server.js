@@ -67,9 +67,26 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,ht
   .map((o) => o.trim())
   .filter(Boolean);
 
-app.use(
+function isSameOrigin(req, origin) {
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const hosts = [req.get('x-forwarded-host'), req.get('host')]
+      .filter(Boolean)
+      .map((h) => h.split(',')[0].trim().toLowerCase());
+    return hosts.includes(originHost);
+  } catch {
+    return false;
+  }
+}
+
+app.use((req, res, next) =>
   cors({
     origin(origin, callback) {
+      // PWA served by this same server (e.g. Coolify domain) — always allowed.
+      if (origin && isSameOrigin(req, origin)) {
+        callback(null, true);
+        return;
+      }
       if (!origin) {
         callback(null, true);
         return;
@@ -97,7 +114,7 @@ app.use(
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-MedAssistant-Key', 'x-medassistant-key'],
-  })
+  })(req, res, next)
 );
 
 /** PWA reads APP_API_SECRET at runtime (no rebuild when cPanel secret changes). */
@@ -336,6 +353,8 @@ for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(sig, () => {
     flushDbSync();
     clearDbArtifacts();
+    // Docker/Coolify send SIGTERM on redeploy — exit once the DB is flushed.
+    if (sig !== 'SIGHUP' && !process.env.PASSENGER_APP_ENV) process.exit(0);
   });
 }
 process.on('beforeExit', flushDbSync);
