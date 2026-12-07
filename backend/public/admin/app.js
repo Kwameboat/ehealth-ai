@@ -787,6 +787,11 @@ async function loadSystem() {
         <div class="metric-header"><span>AI (${escapeHtml(s.aiProvider === 'openrouter' ? 'OpenRouter' : 'Gemini')})</span><span class="pill ${(s.aiConfigured ?? s.geminiConfigured) ? 'pill-stable' : 'pill-critical'}">${(s.aiConfigured ?? s.geminiConfigured) ? 'ONLINE' : 'OFFLINE'}</span></div>
         <div class="metric-value" style="font-size:1.25rem">${(s.aiConfigured ?? s.geminiConfigured) ? 'Connected' : 'Not configured'}</div>
         <p class="metric-sub">Model: <code>${escapeHtml(s.model)}</code></p>
+        ${s.aiLastError && (!s.aiLastSuccessAt || s.aiLastErrorAt > s.aiLastSuccessAt)
+          ? `<p class="metric-sub" style="color:#ef4444">Last error (${escapeHtml(new Date(s.aiLastErrorAt).toLocaleString())}): ${escapeHtml(s.aiLastError)}</p>`
+          : ''}
+        <button type="button" class="btn btn-ghost btn-sm" id="ai-test-btn" style="margin-top:8px">Test AI now</button>
+        <p class="metric-sub" id="ai-test-result"></p>
       </div>
       <div class="metric-card">
         <div class="metric-header"><span>App Security</span><span class="pill ${s.appSecretConfigured ? 'pill-stable' : 'pill-critical'}">${s.appSecretConfigured ? 'SECURED' : 'OPEN'}</span></div>
@@ -803,6 +808,27 @@ async function loadSystem() {
       <p class="muted">Configure environment — OPENROUTER_API_KEY (or GEMINI_API_KEY), APP_API_SECRET, PAYSTACK_SECRET_KEY, JWT_SECRET</p>
       <p class="muted" style="margin-top:8px">Paystack: ${s.paystackConfigured ? 'Connected' : 'Not configured'}</p>
     </div>`;
+  const testBtn = document.getElementById('ai-test-btn');
+  const testOut = document.getElementById('ai-test-result');
+  testBtn?.addEventListener('click', async () => {
+    testBtn.disabled = true;
+    testOut.style.color = '';
+    testOut.textContent = 'Asking the AI…';
+    try {
+      const r = await api('/ai-test', { method: 'POST' }, 0, { timeoutMs: 40000 });
+      testOut.style.color = r.ok ? '#22c55e' : '#ef4444';
+      testOut.textContent = r.ok
+        ? `✓ Working (${r.servedBy || r.model}, ${(r.ms / 1000).toFixed(1)}s): "${r.reply.slice(0, 80)}"`
+        : r.keyConfigured
+          ? `✗ ${r.provider === 'openrouter' ? 'OpenRouter' : 'Gemini'} failed: ${r.error}`
+          : `✗ Not configured: ${r.error}`;
+    } catch (e) {
+      testOut.style.color = '#ef4444';
+      testOut.textContent = `✗ ${e.message}`;
+    } finally {
+      testBtn.disabled = false;
+    }
+  });
   }, loadSystem);
 }
 

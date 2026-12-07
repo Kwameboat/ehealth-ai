@@ -296,6 +296,7 @@ app.use('/api', requireAppAuth, aiRoutes);
 app.use('/api/payments', requireAppAuth, paymentRoutes);
 app.use('/api/emergency', requireAppAuth, emergencyRoutes);
 app.use('/api/home-visits', requireAppAuth, require('./routes/homeVisits'));
+app.use('/api/provider', requireAppAuth, require('./routes/provider'));
 app.use('/api', requireAppAuth, healthRoutes);
 app.use('/api', requireAppAuth, consultationRoutes);
 
@@ -356,7 +357,14 @@ function onListen() {
   const listenPort = Number(process.env.PORT) || PORT;
   console.log(`eHealth AI API on ${HOST}:${listenPort}`);
   startDbMaintenance();
-  if (!process.env.GEMINI_API_KEY) console.warn('WARNING: GEMINI_API_KEY missing');
+  try {
+    const st = require('./services/settings');
+    const provider = st.getAiProvider();
+    if (st.getAiApiKey()) console.log(`AI: ${provider} (model: ${st.getActiveAiModel()})`);
+    else console.warn('WARNING: no AI key — set OPENROUTER_API_KEY (Coolify env or Admin → Settings & Keys)');
+  } catch (e) {
+    console.warn('AI status check skipped:', e.message);
+  }
   if (!process.env.APP_API_SECRET) console.warn('WARNING: APP_API_SECRET missing');
 }
 

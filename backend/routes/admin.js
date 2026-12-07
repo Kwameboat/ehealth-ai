@@ -348,6 +348,33 @@ router.put('/integrations', (req, res) => {
   });
 });
 
+/** Send a tiny real request to the active AI provider and report exactly what happened. */
+router.post('/ai-test', async (req, res) => {
+  const { callGemini } = require('../services/gemini');
+  const provider = getAiProvider();
+  const base = { provider, model: getActiveAiModel(), keyConfigured: !!getAiApiKey() };
+  if (!base.keyConfigured) {
+    return res.json({
+      ...base,
+      ok: false,
+      error:
+        provider === 'openrouter'
+          ? 'No OpenRouter key found. Set OPENROUTER_API_KEY in Coolify → Environment Variables and redeploy, or paste it in Admin → Settings & Keys.'
+          : 'No AI key found. Set OPENROUTER_API_KEY in Coolify (or a Gemini key) and redeploy.',
+    });
+  }
+  const started = Date.now();
+  try {
+    const data = await callGemini([{ role: 'user', parts: [{ text: 'Reply with exactly: AI is working' }] }], undefined, {
+      timeoutMs: 25_000,
+    });
+    const reply = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+    res.json({ ...base, ok: !!reply, reply, servedBy: data?.modelVersion || null, ms: Date.now() - started });
+  } catch (e) {
+    res.json({ ...base, ok: false, error: e.message, status: e.status || null, ms: Date.now() - started });
+  }
+});
+
 router.get('/system-status', (req, res) => {
   const { isConfigured: paystackOk } = require('../services/paystack');
   res.json({
@@ -361,6 +388,9 @@ router.get('/system-status', (req, res) => {
     pointsEnabled: getSetting('points_enabled', 'true') === 'true',
     model: getActiveAiModel(),
     paymentCurrency: getPaymentCurrency(),
+    aiLastError: require('../services/gemini').aiStatus.lastError,
+    aiLastErrorAt: require('../services/gemini').aiStatus.lastErrorAt,
+    aiLastSuccessAt: require('../services/gemini').aiStatus.lastSuccessAt,
   });
 });
 

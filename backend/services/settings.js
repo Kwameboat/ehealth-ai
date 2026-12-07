@@ -41,8 +41,19 @@ function maskSecret(value) {
   return `${value.slice(0, 4)}••••${value.slice(-4)}`;
 }
 
+/** Keys pasted into Coolify/Admin often carry spaces, quotes or a "Bearer " prefix. */
+function cleanKey(value) {
+  if (!value) return null;
+  const v = String(value)
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+  return v || null;
+}
+
 function getGeminiApiKey() {
-  return getSetting('gemini_api_key') || process.env.GEMINI_API_KEY || null;
+  return cleanKey(getSetting('gemini_api_key')) || cleanKey(process.env.GEMINI_API_KEY);
 }
 
 function getGeminiModel() {
@@ -51,17 +62,22 @@ function getGeminiModel() {
 }
 
 function getOpenRouterApiKey() {
-  return getSetting('openrouter_api_key') || process.env.OPENROUTER_API_KEY || null;
+  return (
+    cleanKey(getSetting('openrouter_api_key')) ||
+    cleanKey(process.env.OPENROUTER_API_KEY) ||
+    cleanKey(process.env.OPENROUTER_KEY) ||
+    cleanKey(process.env.OPEN_ROUTER_API_KEY)
+  );
 }
 
 /** Comma-separated: first is primary, the rest are automatic fallbacks. */
 function getOpenRouterModel() {
-  return getSetting('openrouter_model') || process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
+  return (getSetting('openrouter_model') || process.env.OPENROUTER_MODEL || '').trim() || DEFAULT_OPENROUTER_MODEL;
 }
 
 /** Used when a request has images, PDFs or audio. Defaults to the main model. */
 function getOpenRouterVisionModel() {
-  return getSetting('openrouter_vision_model') || process.env.OPENROUTER_VISION_MODEL || getOpenRouterModel();
+  return (getSetting('openrouter_vision_model') || process.env.OPENROUTER_VISION_MODEL || '').trim() || getOpenRouterModel();
 }
 
 /**
@@ -69,7 +85,7 @@ function getOpenRouterVisionModel() {
  * is set; otherwise OpenRouter is used whenever an OpenRouter key exists.
  */
 function getAiProvider() {
-  const choice = String(getSetting('ai_provider') || process.env.AI_PROVIDER || '').toLowerCase();
+  const choice = String(getSetting('ai_provider') || process.env.AI_PROVIDER || '').trim().toLowerCase();
   if (choice === 'gemini' && getGeminiApiKey()) return 'gemini';
   if (choice === 'openrouter' && getOpenRouterApiKey()) return 'openrouter';
   return getOpenRouterApiKey() ? 'openrouter' : 'gemini';

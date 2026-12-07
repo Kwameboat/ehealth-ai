@@ -118,6 +118,22 @@ function toGeminiResponse(data) {
   };
 }
 
+/** Turn OpenRouter's terse errors into something an admin can act on. */
+function explainOpenRouterError(code, detail, models) {
+  if (code === 401) {
+    return `the API key was rejected (${detail}). Check OPENROUTER_API_KEY in Coolify (no quotes or spaces) or in Admin → Settings & Keys, then redeploy/restart.`;
+  }
+  if (code === 402) {
+    return `the OpenRouter account has no credits left (${detail}). Add credits at openrouter.ai/settings/credits.`;
+  }
+  if (code === 403) return `access denied (${detail}). The key may be disabled or limited — check it at openrouter.ai/settings/keys.`;
+  if ((code === 400 || code === 404) && /model/i.test(detail)) {
+    return `model problem (${detail}). Models in use: ${models.join(', ')}. Fix OPENROUTER_MODEL or clear it to use the default.`;
+  }
+  if (code === 429) return `rate limited (${detail}). Try again shortly or add credits/raise the key limit.`;
+  return detail;
+}
+
 /** Comma-separated list → primary model + fallbacks (OpenRouter `models` routing). */
 function parseModels(value) {
   return String(value || '')
@@ -164,12 +180,13 @@ async function callOpenRouter(contents, opts = {}) {
   const { status, data } = res;
   if (status < 200 || status >= 300 || data?.error) {
     const raw = data?.error?.metadata?.raw;
-    const err = new Error(
-      data?.error?.message
-        ? `OpenRouter: ${data.error.message}${raw ? ` (${String(raw).slice(0, 200)})` : ''}`
-        : `OpenRouter request failed (${status})`
-    );
-    err.status = status >= 400 ? status : data?.error?.code || 502;
+    const code = status >= 400 ? status : Number(data?.error?.code) || 502;
+    const detail = data?.error?.message
+      ? `${data.error.message}${raw ? ` (${String(raw).slice(0, 200)})` : ''}`
+      : `request failed (${status})`;
+    const err = new Error(`OpenRouter: ${explainOpenRouterError(code, detail, models)}`);
+    err.status = code;
+    err.aiConfigError = [401, 402, 403].includes(code) || (code === 400 && /model/i.test(detail));
     throw err;
   }
   return toGeminiResponse(data);

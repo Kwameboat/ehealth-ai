@@ -140,7 +140,22 @@ function postGeminiJson(url, payload, timeoutMs = 22_000) {
  * Single entry point for all AI calls. Takes Gemini-shaped input and always returns
  * a Gemini-shaped response, whichever provider (OpenRouter or Gemini) is active.
  */
+/** Last AI failure, shown in Admin → Dashboard / AI test so problems are not silent. */
+const aiStatus = { lastError: null, lastErrorAt: null, lastSuccessAt: null };
+
 async function callGemini(contents, model, options = {}) {
+  try {
+    const data = await callAiProvider(contents, model, options);
+    aiStatus.lastSuccessAt = new Date().toISOString();
+    return data;
+  } catch (err) {
+    aiStatus.lastError = `${err?.message || err}`.slice(0, 500);
+    aiStatus.lastErrorAt = new Date().toISOString();
+    throw err;
+  }
+}
+
+async function callAiProvider(contents, model, options = {}) {
   if (getAiProvider() === 'openrouter') {
     // Gemini model names (no "/") from older callers fall back to the configured OpenRouter model.
     const explicit = typeof model === 'string' && model.includes('/') ? model : null;
@@ -332,4 +347,5 @@ module.exports = {
   resolveGenerationConfig,
   MEDICAL_CHAT_SYSTEM_PROMPT,
   USE_GEMINI_WORKER,
+  aiStatus,
 };

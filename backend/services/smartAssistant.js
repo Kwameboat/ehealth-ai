@@ -153,7 +153,7 @@ async function safeGeneralHealthReply(userText, history) {
     return await generalHealthReply(userText, history);
   } catch (err) {
     console.error('[smartChat] generalHealthReply failed:', err?.message || err);
-    return GENERAL_FALLBACK_REPLY;
+    throw err;
   }
 }
 

@@ -113,13 +113,16 @@ router.post('/chat', async (req, res) => {
           actions: [],
         };
       } else {
-        smart = {
-          reply:
-            "I'm here to help. Tell me what's going on — symptoms, NHIS, diet, finding a clinic, blood pressure, or medicines — or tap a shortcut below.",
-          meta: { intent: 'general', phase: 'general' },
-          featureKey: 'chat_text',
-          actions: [],
-        };
+        // Don't disguise an AI outage as a canned reply (and don't charge for it).
+        clearTimeout(chatTimeout);
+        if (res.headersSent) return;
+        return res.status(503).json({
+          error: {
+            message:
+              'The AI assistant is unavailable right now. Please try again in a few minutes. If you need urgent care, call 112 or go to the nearest hospital.',
+            code: 'AI_UNAVAILABLE',
+          },
+        });
       }
     }
     featureKey = overrideKey || smart.featureKey || resolveChatFeatureKey(attachment, attachments);
