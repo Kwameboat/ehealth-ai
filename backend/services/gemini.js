@@ -166,6 +166,7 @@ async function callAiProvider(contents, model, options = {}) {
       systemInstruction: options.systemInstruction,
       generationConfig: options.generationConfig,
       timeoutMs: options.timeoutMs || 25_000,
+      webSearch: !!options.webSearch,
     });
   }
   return callGeminiDirect(contents, model, options);
@@ -192,6 +193,7 @@ async function callGeminiDirect(contents, model, options = {}) {
           },
         }
       : {}),
+    ...(options.webSearch ? { tools: [{ google_search: {} }] } : {}),
   };
 
   const { status, data } = await postGeminiJson(url, payload, options.timeoutMs || 22_000);
@@ -201,6 +203,8 @@ async function callGeminiDirect(contents, model, options = {}) {
     err.status = status;
     throw err;
   }
+  const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+  data.citations = chunks.map((c) => c?.web).filter((w) => w?.uri).map((w) => ({ url: w.uri, title: w.title || '' }));
   return data;
 }
 

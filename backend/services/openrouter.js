@@ -99,6 +99,11 @@ function toGeminiResponse(data) {
   const text = Array.isArray(content)
     ? content.map((p) => p?.text || '').join('')
     : String(content || '');
+  const citations = [];
+  for (const a of choice.message?.annotations || []) {
+    const c = a?.url_citation || (a?.type === 'url_citation' ? a : null);
+    if (c?.url && !citations.some((x) => x.url === c.url)) citations.push({ url: c.url, title: c.title || '' });
+  }
   return {
     candidates: [
       {
@@ -115,6 +120,7 @@ function toGeminiResponse(data) {
       : undefined,
     modelVersion: data?.model,
     provider: 'openrouter',
+    citations,
   };
 }
 
@@ -162,6 +168,8 @@ async function callOpenRouter(contents, opts = {}) {
     ...(models.length > 1 ? { models } : {}),
     messages: toMessages(contents, opts.systemInstruction),
     ...toRequestOptions(opts.generationConfig),
+    // Live web results for questions about current facts (OpenRouter web plugin).
+    ...(opts.webSearch ? { plugins: [{ id: 'web', max_results: 5 }] } : {}),
   };
 
   const headers = {

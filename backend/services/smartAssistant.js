@@ -77,6 +77,55 @@ function actionFor(intent, text) {
     : null;
 }
 
+/**
+ * Questions about current facts (who holds an office, news, prices, outbreaks,
+ * new policies, anything "latest") get live web results. CHAT_WEB_SEARCH or the
+ * 'chat_web_search' setting: auto (default) | always | off.
+ */
+const CURRENT_FACTS_RE = new RegExp(
+  [
+    '\\b(minister|ministry|president|vice[- ]president|government|parliament|director[- ]general|ceo|chief executive|chairman|chairperson|head of|commissioner|governor|mayor|mp for|who (is|are) (the )?(current|new|present)?)\\b',
+    '\\b(current(ly)?|latest|recent(ly)?|news|today|yesterday|this (week|month|year)|right now|at the moment|nowadays|still)\\b',
+    '\\b(20[2-3]\\d)\\b',
+    '\\b(outbreak|epidemic|cases of|cholera|mpox|meningitis season|strike|shortage|recall|ban(ned)?|approved|announce(d|ment)?|new (law|policy|vaccine|drug|guideline|rate))\\b',
+    '\\b(price|cost|how much|fee|fees|premium|charges?)\\b',
+  ].join('|'),
+  'i'
+);
+
+function webSearchMode() {
+  const v = String(process.env.CHAT_WEB_SEARCH || getSetting('chat_web_search') || 'auto').toLowerCase().trim();
+  return ['always', 'off'].includes(v) ? v : 'auto';
+}
+
+function needsWebSearch(text) {
+  const mode = webSearchMode();
+  if (mode === 'off') return false;
+  if (mode === 'always') return true;
+  return CURRENT_FACTS_RE.test(String(text || ''));
+}
+
+function todayLine() {
+  const d = new Date();
+  return `Today is ${d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Accra' })}.`;
+}
+
+const DOMAIN = '(?:[a-z0-9-]+\\.)+(?:gov\\.gh|com\\.gh|org\\.gh|edu\\.gh|gov|org|com|net|int|gh|info|co\\.uk)\\b';
+
+/** "Source: myjoyonline.com, moh.gov.gh" from web citations. */
+function sourcesLine(citations) {
+  const hosts = [];
+  for (const c of citations || []) {
+    try {
+      const h = new URL(c.url).hostname.replace(/^www\./, '');
+      if (!hosts.includes(h)) hosts.push(h);
+    } catch {
+      /* ignore */
+    }
+  }
+  return hosts.length ? `\n\nSource${hosts.length > 1 ? 's' : ''}: ${hosts.slice(0, 3).join(', ')}` : '';
+}
+
 /** One natural conversation turn (text and/or files) with the full recent history. */
 async function converse(history, userText, attachment, attachments, action = null) {
   const files = Array.isArray(attachments) && attachments.length ? attachments : attachment ? [attachment] : [];
@@ -100,16 +149,43 @@ async function converse(history, userText, attachment, attachments, action = nul
   // The API expects the conversation to start with a user turn.
   while (contents.length > 1 && contents[0].role === 'model') contents.shift();
 
-  const data = await callGemini(contents, undefined, {
-    systemInstruction: action
-      ? `${getPwaSystemPrompt()}\n\nFor this reply only: the app will show a button labelled "${action.label}" under your message. If it fits, mention it briefly (e.g. tap "${action.label}" below).`
-      : getPwaSystemPrompt(),
-    generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
-    timeoutMs: 30_000,
-  });
+  const web = !files.length && needsWebSearch(text);
+  let system = `${getPwaSystemPrompt()}\n\n${todayLine()} Your own knowledge may be out of date: for anything that changes over time (who holds an office, prices, news, outbreaks, policies), don't guess — if you're not sure it is still true, say so.`;
+  if (web) {
+    system += `\n\nLive web search results are attached to this message. Use them for current facts and prefer the most recent, reputable sources (Government of Ghana, Ministry of Health, GHS, NHIA, WHO, major Ghanaian news). Answer naturally and don't put links or citations in your reply — the app lists the sources under it.`;
+  }
+  if (action) {
+    system += `\n\nFor this reply only: the app will show a button labelled "${action.label}" under your message. If it fits, mention it briefly (e.g. tap "${action.label}" below).`;
+  }
+
+  const ask = (withWeb) =>
+    callGemini(contents, undefined, {
+      systemInstruction: system,
+      generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
+      timeoutMs: withWeb ? 45_000 : 30_000,
+      webSearch: withWeb,
+    });
+  let data;
+  try {
+    data = await ask(web);
+  } catch (err) {
+    if (!web) throw err;
+    console.warn('[chat] web search failed, answering without it:', err.message);
+    data = await ask(false);
+  }
   const reply = getChatText(data);
   if (!reply) throw new Error('No response from the assistant');
-  return reply;
+  if (!web) return reply;
+  // Drop inline markdown links / bare citations; sources are listed once at the end.
+  const clean = reply
+    .replace(/\(?\[([^\]]+)\]\((https?:[^)]+)\)\)?/g, '$1')
+    .replace(new RegExp(`,?\\s*(as (noted|reported|stated|listed|shown) (by|on|in)|according to|per)\\s+(the\\s+)?${DOMAIN}`, 'gi'), '')
+    .replace(new RegExp(`(?<!\\b(?:see|visit|at|to|on|via|website|site|is|or))\\s+\\(?${DOMAIN}(\\s*,\\s*${DOMAIN})*\\)?(?=\\s*([.!?](\\s|$)|$))`, 'gim'), '')
+    .replace(new RegExp(`\\s*\\[${DOMAIN}(\\s*,\\s*${DOMAIN})*\\]`, 'gi'), '')
+    .replace(/\s*\[\d+(\s*,\s*\d+)*\]/g, '')
+    .replace(/[ \t]+([.,])/g, '$1')
+    .trim();
+  return `${clean}${sourcesLine(data.citations)}`;
 }
 
 async function smartChat(userId, history = [], userText = '', attachment = null, attachments = null) {
