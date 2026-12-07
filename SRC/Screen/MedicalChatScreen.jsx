@@ -59,11 +59,14 @@ export default function MedicalChatScreen({ navigation, route }) {
   const firstName = getUserFirstName(user);
   const initialMessage = route.params?.initialMessage;
   const [messages, setMessages] = useState([welcomeMessage(firstName)]);
-  const [input, setInput] = useState(initialMessage || '');
+  const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [typingLabel, setTypingLabel] = useState('');
-  const [initialSent, setInitialSent] = useState(false);
+  const handledSendIdRef = useRef(null);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const handleSendRef = useRef(null);
   const [failedPayload, setFailedPayload] = useState(null);
   const listRef = useRef(null);
 
@@ -82,7 +85,9 @@ export default function MedicalChatScreen({ navigation, route }) {
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 1) {
-          setMessages(parsed.map((m) => ({ ...m, ts: m.ts ? new Date(m.ts) : new Date() })));
+          const restored = parsed.map((m) => ({ ...m, ts: m.ts ? new Date(m.ts) : new Date() }));
+          // Keep anything sent while history was loading (e.g. a message typed on Home).
+          setMessages((prev) => (prev.length > 1 ? [...restored, ...prev.slice(1)] : restored));
         }
       })
       .catch(() => {});
@@ -101,16 +106,28 @@ export default function MedicalChatScreen({ navigation, route }) {
     return () => clearTimeout(timer);
   }, [messages, isLoading]);
 
+  // Message typed on Home: send it once per navigation (sendId changes each time,
+  // so it also works when the chat screen is already open).
+  const sendId = route.params?.sendId || initialMessage;
+  const hasHomeAttachment = !!route.params?.hasAttachment;
   useEffect(() => {
-    if (initialMessage && !initialSent) {
-      setInitialSent(true);
-      const t = setTimeout(() => handleSend(initialMessage), 400);
-      return () => clearTimeout(t);
+    if (!initialMessage || handledSendIdRef.current === sendId) return;
+    if (hasHomeAttachment) {
+      // Files come through the stash; let the user review them and press send.
+      handledSendIdRef.current = sendId;
+      setInput(initialMessage);
+      return;
     }
-  }, [initialMessage, initialSent]);
+    const t = setTimeout(() => {
+      if (handledSendIdRef.current === sendId) return;
+      handledSendIdRef.current = sendId;
+      handleSendRef.current?.(initialMessage);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [sendId, initialMessage, hasHomeAttachment]);
 
   const historyForApi = () =>
-    messages
+    messagesRef.current
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({ role: m.role, text: m.text }));
 
@@ -251,7 +268,9 @@ export default function MedicalChatScreen({ navigation, route }) {
         ...prev,
         createMessage(
           'assistant',
-          `I couldn't deliver that reply (${e.message || 'network error'}). Tap Retry on your message to try again.`
+          e.code === 'AI_UNAVAILABLE'
+            ? `${e.message} Tap “Retry send” on your message to try again.`
+            : `I couldn't get a reply (${e.message || 'network error'}). Tap “Retry send” on your message to try again.`
         ),
       ]);
     } finally {
@@ -259,6 +278,7 @@ export default function MedicalChatScreen({ navigation, route }) {
       setTypingLabel('');
     }
   };
+  handleSendRef.current = handleSend;
 
   const clearChat = () => {
     Alert.alert('New conversation', 'Clear this chat and start fresh?', [

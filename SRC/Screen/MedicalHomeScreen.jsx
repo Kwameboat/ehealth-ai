@@ -60,6 +60,7 @@ const MedicalHomeScreen = ({ navigation }) => {
     navigation.navigate('MedicalChat', {
       initialMessage: initialMessage.trim() || undefined,
       hasAttachment: list.length > 0,
+      sendId: initialMessage.trim() || list.length ? `${Date.now()}` : undefined,
     });
   };
 
@@ -199,7 +200,7 @@ const MedicalHomeScreen = ({ navigation }) => {
                 style={[styles.topTitle, r.isSmallPhone && styles.topTitleSmall]}
                 numberOfLines={1}
               >
-                AI Smart Assistant
+                eHealth AI
               </Text>
               <View style={styles.topRight}>
                 {backendRequired && user && pointsEnabled && (
@@ -285,6 +286,7 @@ const MedicalHomeScreen = ({ navigation }) => {
                       <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator={false}
+                        style={styles.quickScroll}
                         contentContainerStyle={styles.quickRow}
                       >
                         {QUICK_ACTIONS.map((action) => (
@@ -547,7 +549,8 @@ const createStyles = (med) =>
     marginTop: 12,
     maxWidth: 520,
   },
-  quickRow: { paddingVertical: 24, gap: 14, paddingRight: 20 },
+  quickScroll: { flexGrow: 0, flexShrink: 0 },
+  quickRow: { paddingVertical: 20, gap: 12, paddingRight: 20, alignItems: 'flex-start' },
   quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -558,10 +561,9 @@ const createStyles = (med) =>
   quickCard: {
     backgroundColor: med.surface,
     borderRadius: 20,
-    padding: 18,
+    padding: 16,
     borderWidth: 1,
     borderColor: med.cardBorder,
-    marginRight: 14,
   },
   quickCardGrid: {
     marginRight: 0,
@@ -572,9 +574,9 @@ const createStyles = (med) =>
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  quickTitle: { color: med.text, fontSize: 16, fontWeight: '700', marginBottom: 8 },
+  quickTitle: { color: med.text, fontSize: 16, fontWeight: '700', marginBottom: 4 },
   quickDesc: { color: med.textMuted, fontSize: 13, lineHeight: 20 },
   mobileTools: {
     flexDirection: 'row',

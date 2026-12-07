@@ -51,6 +51,14 @@ export default function ChatInputBar({
           multiline
           maxLength={2000}
           editable={!isLoading && !isListening}
+          onKeyPress={(e) => {
+            // Enter sends, Shift+Enter adds a new line.
+            const ne = e?.nativeEvent || {};
+            if (ne.key === 'Enter' && !ne.shiftKey && !ne.isComposing) {
+              e.preventDefault?.();
+              if (!isLoading && !isListening && onSend) onSend();
+            }
+          }}
         />
         {onMic && (
           <TouchableOpacity
@@ -69,6 +77,8 @@ export default function ChatInputBar({
         <TouchableOpacity
           onPress={onSend}
           disabled={isLoading || isListening}
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
           style={[styles.sendBtn, (isLoading || isListening) && styles.sendDisabled]}
         >
           {isLoading ? (
