@@ -22,3 +22,4 @@ export function createWhatsAppRouters(deps: WhatsAppDeps) {
 
 export { getWhatsAppConfig, updateWhatsAppConfig } from './config';
 export { normalizePhone } from './phone';
+export { sendTextMessage } from './evolution';

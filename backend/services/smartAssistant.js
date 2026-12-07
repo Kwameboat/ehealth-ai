@@ -370,6 +370,11 @@ async function smartChat(userId, history = [], userText = '', attachment = null,
         { id: 'doctor', label: 'Book video consultation', screen: 'DoctorConsult' },
       ]);
 
+    case 'home_visit':
+      return answerWithOptionalAction(text, history, 'home_visit', 'chat_text', [
+        { id: 'homevisit', label: 'Book a home visit', screen: 'HomeVisit' },
+      ]);
+
     case 'reminder':
       return answerWithOptionalAction(text, history, 'reminder', 'chat_text', [
         { id: 'reminders', label: 'Medication reminders', screen: 'MedicationReminders' },

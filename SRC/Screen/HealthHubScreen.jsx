@@ -14,6 +14,7 @@ const FEATURES = [
   { id: 'reminders', title: 'Medication Reminders', desc: 'Daily dose schedules', icon: 'pill', screen: 'MedicationReminders', color: '#3B82F6' },
   { id: 'facilities', title: 'Find Care Near You', desc: 'Pharmacy, lab, clinic, hospital', icon: 'map-marker-radius', screen: 'FacilityFinder', color: '#06B6D4' },
   { id: 'delivery', title: 'Medicine Delivery', desc: 'MoMo pay & pharmacy delivery', icon: 'truck-delivery', screen: 'MedicineDelivery', color: '#22C55E' },
+  { id: 'homevisit', title: 'Home Visits', desc: 'Nurse or doctor at your door', icon: 'home-heart', screen: 'HomeVisit', color: '#14B8A6' },
   { id: 'doctors', title: 'Video Consultation', desc: 'Book a doctor video call', icon: 'video', screen: 'DoctorConsult', color: '#6366F1' },
   { id: 'alerts', title: 'Health Alerts', desc: 'Clinic broadcasts & tips', icon: 'bell-alert', screen: 'HealthAlerts', color: '#F97316' },
   { id: 'points', title: 'Points History', desc: 'Your usage & transactions', icon: 'history', screen: 'PointsHistory', color: '#64748B' },

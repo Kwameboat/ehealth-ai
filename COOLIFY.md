@@ -48,6 +48,7 @@ Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The
 | `PAYSTACK_CALLBACK_URL` | for payments | `https://your-domain/payment/callback.html` |
 | `PUBLIC_APP_URL` | optional | Public URL, e.g. `https://www.ehealthaigh.com`. If you leave it empty, the request host is used. |
 | `ALLOWED_ORIGINS` | optional | Only needed when *another* site calls this API. Same-domain requests are always allowed. |
+| `HOME_VISIT_ALERT_PHONE` | optional | WhatsApp number that gets an alert for every new home-visit booking (needs WhatsApp connected). |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME`, `WHATSAPP_WEBHOOK_SECRET` | optional | WhatsApp bot. |
 
 Already set in the image (don't change these unless you know why): `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000`, `DATABASE_PATH=/app/data/medassistant.db`, `WEB_DIST_PATH=/app/dist`.
@@ -75,6 +76,17 @@ Update the webhooks:
 ### AI provider (OpenRouter)
 
 You can also set the key and models after deploying, without a redeploy: **Admin → Settings & API Keys → OpenRouter**. Values saved there take priority over environment variables. Choose models at [openrouter.ai/models](https://openrouter.ai/models). Pick ones that accept *image* and *file* input (and *audio* if you want WhatsApp voice notes).
+
+### Home visits
+
+Patients book a nurse, doctor, lab technician, physiotherapist or caregiver to come to their home: **Health Services → Home Visits** in the app (the AI chat also suggests it when someone asks for a home visit).
+
+Run it from **Admin → Home Visits**:
+1. **Services & prices**: edit the starter price list (8 services, GHS) or add your own.
+2. **Health personnel**: add the professionals who do visits (name, profession, phone, license number, areas covered).
+3. **Bookings**: open a request, assign a professional, set the status (Confirmed → On the way → In progress → Completed), adjust the price if needed, mark cash payments as paid, and add visit notes for the patient.
+
+Patients can pay online (Paystack MoMo or card) or at the visit. With WhatsApp connected, the patient and the assigned professional get updates automatically (the professional receives the address, landmark, GhanaPost GPS code and a map link).
 
 ### Migrating the existing database
 

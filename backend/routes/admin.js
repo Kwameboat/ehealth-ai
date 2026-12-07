@@ -69,6 +69,7 @@ router.get('/session', requireAdminAuth, (req, res) => {
 router.use(requireAdminAuth);
 
 router.use('/whatsapp', whatsappAdminRouter);
+router.use('/home-visits', require('./adminHomeVisits'));
 
 router.get('/dashboard', (req, res) => {
   try {

@@ -295,6 +295,7 @@ app.use('/api', requireAppAuth, userRoutes);
 app.use('/api', requireAppAuth, aiRoutes);
 app.use('/api/payments', requireAppAuth, paymentRoutes);
 app.use('/api/emergency', requireAppAuth, emergencyRoutes);
+app.use('/api/home-visits', requireAppAuth, require('./routes/homeVisits'));
 app.use('/api', requireAppAuth, healthRoutes);
 app.use('/api', requireAppAuth, consultationRoutes);
 

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.normalizePhone = exports.updateWhatsAppConfig = exports.getWhatsAppConfig = void 0;
+exports.sendTextMessage = exports.normalizePhone = exports.updateWhatsAppConfig = exports.getWhatsAppConfig = void 0;
 exports.createWhatsAppRouters = createWhatsAppRouters;
 const adminRouter_1 = require("./adminRouter");
 const webhookRouter_1 = require("./webhookRouter");
@@ -26,3 +26,5 @@ Object.defineProperty(exports, "getWhatsAppConfig", { enumerable: true, get: fun
 Object.defineProperty(exports, "updateWhatsAppConfig", { enumerable: true, get: function () { return config_2.updateWhatsAppConfig; } });
 var phone_1 = require("./phone");
 Object.defineProperty(exports, "normalizePhone", { enumerable: true, get: function () { return phone_1.normalizePhone; } });
+var evolution_1 = require("./evolution");
+Object.defineProperty(exports, "sendTextMessage", { enumerable: true, get: function () { return evolution_1.sendTextMessage; } });

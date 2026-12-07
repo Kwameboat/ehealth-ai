@@ -14,10 +14,7 @@ const { formatPrice } = require('../services/packages');
 
 const router = express.Router();
 
-function buildCallbackUrl(req) {
-  const base = process.env.PAYSTACK_CALLBACK_URL || `${req.protocol}://${req.get('host')}`;
-  return `${base.replace(/\/$/, '')}/payment/callback.html`;
-}
+const { buildPaymentCallbackUrl: buildCallbackUrl } = require('../services/paymentCallback');
 
 router.get('/packages', requireUserAuth, (req, res) => {
   const packages = getActivePackages().map((p) => ({
@@ -120,7 +117,15 @@ function paystackWebhookHandler(req, res) {
     const event = JSON.parse(rawBody.toString('utf8'));
     if (event.event === 'charge.success') {
       const reference = event.data?.reference;
-      if (reference) {
+      if (reference && String(reference).startsWith('HV_')) {
+        try {
+          const { completeHomeVisitPayment } = require('../services/homeVisits');
+          const result = completeHomeVisitPayment(reference, event.data);
+          console.log(`Paystack webhook: home visit ${result.visit?.reference_code} paid (ref ${reference})`);
+        } catch (hvErr) {
+          console.error(`Paystack webhook home visit failed ref=${reference}:`, hvErr.message);
+        }
+      } else if (reference) {
         const { completePayment } = require('../services/payments');
         try {
           const result = completePayment(reference, event.data);

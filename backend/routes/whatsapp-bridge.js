@@ -33,16 +33,13 @@ function buildDeps() {
     findNearbyFacilities,
     getUserEmail,
     initializePaystack: async (opts) => {
-      const callbackUrl =
-        process.env.PAYSTACK_CALLBACK_URL ||
-        process.env.PUBLIC_APP_URL ||
-        'https://www.ehealthaigh.com';
+      const { buildPaymentCallbackUrl } = require('../services/paymentCallback');
       return initializeTransaction({
         email: opts.email,
         amountMinor: opts.amountMinor,
         currency: opts.currency,
         reference: opts.reference,
-        callbackUrl: `${String(callbackUrl).replace(/\/$/, '')}/payment/callback.html`,
+        callbackUrl: buildPaymentCallbackUrl(null),
         metadata: opts.metadata,
       });
     },
@@ -104,4 +101,4 @@ function lazyRouter(getInner) {
 const adminRouter = lazyRouter(() => getRouters().adminRouter);
 const webhookRouter = lazyRouter(() => getRouters().webhookRouter);
 
-module.exports = { adminRouter, webhookRouter, buildDeps, getRouters };
+module.exports = { adminRouter, webhookRouter, buildDeps, getRouters, loadWhatsAppModule };

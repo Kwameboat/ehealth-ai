@@ -73,6 +73,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6"/><path d="M19 8v6"/></svg>
           Doctors
         </button>
+        <button type="button" class="nav-item" data-page="homevisits">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/><path d="M12 8v4M10 10h4"/></svg>
+          Home Visits
+        </button>
         <button type="button" class="nav-item" data-page="broadcasts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
           Broadcasts
@@ -135,6 +139,7 @@
         <section id="page-system" class="page hidden"></section>
         <section id="page-packages" class="page hidden"></section>
         <section id="page-doctors" class="page hidden"></section>
+        <section id="page-homevisits" class="page hidden"></section>
         <section id="page-broadcasts" class="page hidden"></section>
         <section id="page-payments" class="page hidden"></section>
         <section id="page-delivery" class="page hidden"></section>
@@ -158,9 +163,10 @@
     </div>
   </div>
 
-  <script src="/admin/app.js?v=21"></script>
+  <script src="/admin/app.js?v=22"></script>
   <script src="/admin/whatsapp-admin.js?v=12"></script>
-  <script src="/admin/settings-ext.js?v=2"></script>
+  <script src="/admin/settings-ext.js?v=3"></script>
+  <script src="/admin/home-visits.js?v=1"></script>
   <script>
     window.addEventListener('error', function (e) {
       var el = document.getElementById('login-error');

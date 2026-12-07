@@ -19,6 +19,7 @@ export const SUGGESTION_CHIPS = [
   { id: 'facility', label: 'Find pharmacy', prompt: 'Find a pharmacy near me' },
   { id: 'bp', label: 'Log BP', prompt: 'BP: 120/80' },
   { id: 'doctor', label: 'Book doctor', screen: 'DoctorConsult' },
+  { id: 'homevisit', label: 'Home visit', screen: 'HomeVisit' },
   { id: 'scan', label: 'Scan medicine', screen: 'MedicineRecognition' },
   { id: 'symptoms', label: 'Symptoms', prompt: 'I have a headache and fever' },
 ];

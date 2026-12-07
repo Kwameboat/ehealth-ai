@@ -237,6 +237,108 @@ function migrateWhatsAppFeatureTables(database) {
 
   migrateDoctorsAndConsultations(database);
   migrateUserBroadcasts(database);
+  migrateHomeVisits(database);
+}
+
+/** Home visits: patients book health personnel (nurse, doctor, lab tech…) to come to them. */
+function migrateHomeVisits(database) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS home_care_services (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT,
+      category TEXT NOT NULL DEFAULT 'nursing',
+      icon TEXT,
+      base_fee_kobo INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'GHS',
+      duration_min INTEGER NOT NULL DEFAULT 60,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS home_care_providers (
+      id TEXT PRIMARY KEY,
+      full_name TEXT NOT NULL,
+      profession TEXT NOT NULL,
+      phone TEXT,
+      email TEXT,
+      license_number TEXT,
+      service_areas TEXT,
+      bio TEXT,
+      photo_url TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS home_visits (
+      id TEXT PRIMARY KEY,
+      reference_code TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      service_id TEXT NOT NULL,
+      provider_id TEXT,
+      family_profile_id TEXT,
+      patient_name TEXT NOT NULL,
+      patient_phone TEXT NOT NULL,
+      address TEXT NOT NULL,
+      landmark TEXT,
+      area TEXT,
+      gps_address TEXT,
+      latitude REAL,
+      longitude REAL,
+      scheduled_date TEXT NOT NULL,
+      time_window TEXT NOT NULL,
+      reason TEXT,
+      status TEXT NOT NULL DEFAULT 'requested',
+      payment_method TEXT NOT NULL DEFAULT 'pay_on_visit',
+      payment_status TEXT NOT NULL DEFAULT 'unpaid',
+      amount_kobo INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'GHS',
+      paystack_reference TEXT,
+      paystack_url TEXT,
+      admin_notes TEXT,
+      visit_summary TEXT,
+      cancel_reason TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (service_id) REFERENCES home_care_services(id),
+      FOREIGN KEY (provider_id) REFERENCES home_care_providers(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_home_visits_user ON home_visits(user_id);
+    CREATE INDEX IF NOT EXISTS idx_home_visits_status ON home_visits(status);
+    CREATE INDEX IF NOT EXISTS idx_home_visits_date ON home_visits(scheduled_date);
+    CREATE INDEX IF NOT EXISTS idx_home_visits_paystack ON home_visits(paystack_reference);
+  `);
+}
+
+/** Starter price list — admin edits it in Admin → Home Visits → Services. */
+function seedHomeCareServices() {
+  const database = getDb();
+  const count = database.prepare('SELECT COUNT(*) AS c FROM home_care_services').get().c;
+  if (count > 0) return;
+  const ts = now();
+  const services = [
+    ['Nurse home visit', 'Vital signs, general check-up, medication administration and health advice.', 'nursing', 'medical-bag', 15000, 60],
+    ['Doctor home visit', 'A doctor examines the patient at home, diagnoses and prescribes.', 'doctor', 'stethoscope', 40000, 60],
+    ['Lab sample collection', 'Blood, urine or other samples collected at home and taken to a partner lab. Lab test fees are separate.', 'lab', 'test-tube', 8000, 30],
+    ['Wound care & dressing', 'Cleaning and dressing of wounds, ulcers or post-surgery sites.', 'nursing', 'bandage', 12000, 45],
+    ['Injection / IV drip at home', 'Prescribed injections or IV fluids given at home. A valid prescription is required.', 'nursing', 'needle', 12000, 60],
+    ['Physiotherapy session', 'Mobility, stroke rehab, joint and back pain therapy at home.', 'physio', 'human-cane', 20000, 60],
+    ['Elderly care visit', 'Check-up, medication review and support for older adults.', 'elderly', 'account-heart', 15000, 90],
+    ['Mother & baby check', 'Postnatal check for mother and newborn, breastfeeding and baby care support.', 'maternal', 'baby-face-outline', 15000, 60],
+  ];
+  const stmt = database.prepare(
+    `INSERT INTO home_care_services (id, name, description, category, icon, base_fee_kobo, currency, duration_min, is_active, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'GHS', ?, 1, ?, ?, ?)`
+  );
+  services.forEach(([name, desc, cat, icon, fee, dur], i) => {
+    stmt.run(uuid(), name, desc, cat, icon, fee, dur, i, ts, ts);
+  });
 }
 
 function migrateDoctorsAndConsultations(database) {
@@ -533,6 +635,7 @@ async function initDatabase() {
     migrateLegacyGeminiModel();
     migratePackagesToGhs();
     seedSampleDoctors();
+    seedHomeCareServices();
     if (typeof db.setDeferPersist === 'function') {
       db.setDeferPersist(false);
       db.flush();
