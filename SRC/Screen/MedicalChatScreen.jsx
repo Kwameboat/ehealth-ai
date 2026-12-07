@@ -28,7 +28,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { attachmentToBase64, guessImageMimeType } from '../services/fileToBase64';
 import { useChatVoiceInput } from '../hooks/useChatVoiceInput';
 import { pickChatAttachments } from '../services/chatAttachmentPicker';
-import { getTypingLabel, sendChatMessage } from '../services/geminiChat';
+import { sendChatMessage } from '../services/geminiChat';
 import { saveRecentChatTopic } from '../services/chatStorage';
 import { takeStashedAttachments } from '../services/attachmentBridge';
 
@@ -223,8 +223,7 @@ export default function MedicalChatScreen({ navigation, route }) {
     }
 
     setIsLoading(true);
-    const guessedIntent = /^(menu|help)$/i.test(text) ? 'menu' : null;
-    setTypingLabel(getTypingLabel(history, attachmentsToSend.length > 0, guessedIntent));
+    setTypingLabel(attachmentsToSend.length ? 'Agyenim is looking at your file…' : 'Agyenim is typing…');
     setFailedPayload(null);
 
     try {
@@ -247,9 +246,6 @@ export default function MedicalChatScreen({ navigation, route }) {
         const updated = prev.map((m) => (m.id === msgId ? { ...m, status: 'sent' } : m));
         return [...updated, createMessage('assistant', reply, null, 'sent', actions?.length ? actions : null)];
       });
-      if (meta?.intent) {
-        setTypingLabel(getTypingLabel(history, false, meta.intent));
-      }
     } catch (e) {
       const msgId = retryPayload?.messageId || userMessage.id;
       setMessages((prev) =>
@@ -470,6 +466,7 @@ export default function MedicalChatScreen({ navigation, route }) {
               </View>
             )}
 
+            {!messages.some((m) => m.role === 'user') && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -487,6 +484,7 @@ export default function MedicalChatScreen({ navigation, route }) {
                 </TouchableOpacity>
               ))}
             </ScrollView>
+            )}
 
             <View style={{ paddingHorizontal: r.horizontalPadding }}>
               <ChatInputBar

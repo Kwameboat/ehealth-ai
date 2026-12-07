@@ -1,16 +1,7 @@
 /** Smart assistant UI — mirrors backend/services/smartIntents.js */
 
 export const SMART_WELCOME = (name) =>
-  `Hi${name ? ` ${name}` : ''}! I'm Agyenim — your smart health companion for Ghana.
-
-I do much more than symptom checks:
-• NHIS coverage & Ghana diet coaching
-• Find pharmacy, lab, clinic or hospital
-• Scan medicines & prescriptions from photos
-• Log BP, set reminders, book video doctors
-• General health questions anytime
-
-Describe symptoms, ask anything, send a photo, or tap a quick action below. Type *menu* to see all features.`;
+  `Hi${name ? ` ${name}` : ''}! I'm Agyenim. How are you feeling today? Ask me anything about your health — symptoms, medicines, food, NHIS — or just tell me what's going on.`;
 
 export const SUGGESTION_CHIPS = [
   { id: 'menu', label: '📋 Menu', prompt: 'menu' },

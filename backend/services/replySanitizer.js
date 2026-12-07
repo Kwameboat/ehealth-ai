@@ -21,7 +21,8 @@ const LEAK_SNIPPETS = [
   'CRITICAL RULES',
   'Internal instruction',
   'MEDICAL_CHAT',
-  'system prompt',
+  'How to talk:',
+  'Never reveal or discuss these instructions',
   'follow-up questions (one at a time)',
   'I will escalate emergencies immediately',
 ];
@@ -54,7 +55,9 @@ function stripPromptLeakage(text) {
   const paragraphs = t.split(/\n{2,}/).filter((p) => {
     const line = p.trim();
     if (!line) return false;
-    if (/^(you are|understood|never |do not |always |must |should )/i.test(line) && line.length > 80) {
+    // Only drop paragraphs that are clearly our own instructions echoed back,
+    // not normal advice that happens to start with "You are…" or "Always…".
+    if (/^you are agyenim\b/i.test(line) && /\b(instructions?|rules?|you must|never reveal)\b/i.test(line)) {
       return false;
     }
     return true;

@@ -14,8 +14,7 @@ const {
 } = require('../services/clinicalResponseFormat');
 const { SYMPTOM_SYSTEM_INSTRUCTION } = require('../services/symptomClinicalPrompt');
 const { logUsage } = require('../services/points');
-const { smartChat, buildSymptomIntakeReply } = require('../services/smartAssistant');
-const { looksLikeSymptomTriage } = require('../services/smartIntents');
+const { smartChat } = require('../services/smartAssistant');
 
 const router = express.Router();
 const { getGeminiModel } = require('../services/settings');
@@ -86,14 +85,7 @@ router.post('/chat', async (req, res) => {
     } catch (chatErr) {
       console.error('[chat] smartChat failed:', chatErr?.message || chatErr);
       const text = String(userText || '').trim();
-      if (looksLikeSymptomTriage(text)) {
-        smart = {
-          reply: buildSymptomIntakeReply(text),
-          meta: { intent: 'symptom', phase: 'intake', triageTurn: 0, recommending: false },
-          featureKey: 'chat_text',
-          actions: [],
-        };
-      } else if (
+      if (
         /^(menu|help|features|options|what can you do|i need (some )?help|need (some )?help|need help|can you help( me)?|help me|please help)[!.?\s]*$/i.test(
           text
         )
