@@ -138,9 +138,10 @@ app.get('/app-config.js', (req, res) => {
       : isProd
         ? 'https'
         : forwardedProto || 'http';
-  const apiUrl =
-    process.env.PUBLIC_APP_URL?.replace(/\/$/, '') ||
-    (host ? `${proto}://${host}` : '');
+  // This file is only served when this server also serves the web app, so the
+  // address the visitor opened is always right (and keeps working if the
+  // PUBLIC_APP_URL domain changes or expires).
+  const apiUrl = host ? `${proto}://${host}` : process.env.PUBLIC_APP_URL?.replace(/\/$/, '') || '';
   let canonicalApiUrl = apiUrl.replace(/\/$/, '');
   if (isProd && canonicalApiUrl) {
     try {

@@ -4,8 +4,12 @@
  * both produce the same result.
  */
 function buildPaymentCallbackUrl(req) {
-  const fallback = req ? `${req.protocol}://${req.get('host')}` : 'https://www.ehealthaigh.com';
-  const base = String(process.env.PAYSTACK_CALLBACK_URL || process.env.PUBLIC_APP_URL || fallback)
+  // Send the payer back to the address they are actually using (e.g. the Coolify
+  // address), unless PAYSTACK_CALLBACK_URL is set on purpose.
+  const fromRequest = req && req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
+  const base = String(
+    process.env.PAYSTACK_CALLBACK_URL || fromRequest || process.env.PUBLIC_APP_URL || 'https://www.ehealthaigh.com'
+  )
     .trim()
     .replace(/\/+$/, '')
     .replace(/\/payment\/callback\.html$/i, '');
