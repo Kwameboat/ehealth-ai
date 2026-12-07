@@ -117,6 +117,16 @@ app.use((req, res, next) =>
   })(req, res, next)
 );
 
+// Upgrade mixed content only when the page itself is on HTTPS. As a <meta> tag it
+// broke plain-HTTP URLs (e.g. Coolify's sslip.io preview): every asset went to https.
+app.use((req, res, next) => {
+  const proto = (req.get('x-forwarded-proto') || '').split(',')[0].trim();
+  if (proto === 'https' || req.secure) {
+    res.setHeader('Content-Security-Policy', 'upgrade-insecure-requests');
+  }
+  next();
+});
+
 /** PWA reads APP_API_SECRET at runtime (no rebuild when cPanel secret changes). */
 app.get('/app-config.js', (req, res) => {
   const secret = process.env.APP_API_SECRET || '';

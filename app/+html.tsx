@@ -122,7 +122,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content={SEO.shortTitle} />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta httpEquiv="Content-Security-Policy" content="upgrade-insecure-requests" />
+        {/* upgrade-insecure-requests is sent as an HTTP header (HTTPS only) by backend/server.js */}
 
         {/* Runtime config (API secret + URL) served by backend/server.js */}
         <script src="/app-config.js" />
