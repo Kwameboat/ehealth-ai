@@ -382,7 +382,7 @@ router.get('/system-status', (req, res) => {
     aiConfigured: !!getAiApiKey(),
     geminiConfigured: !!getGeminiApiKey(),
     openrouterConfigured: !!getOpenRouterApiKey(),
-    appSecretConfigured: !!process.env.APP_API_SECRET,
+    appSecretConfigured: !!require('../services/runtimeSecrets').getAppApiSecret(),
     jwtConfigured: !!process.env.JWT_SECRET,
     paystackConfigured: paystackOk(),
     pointsEnabled: getSetting('points_enabled', 'true') === 'true',

@@ -129,7 +129,7 @@ app.use((req, res, next) => {
 
 /** PWA reads APP_API_SECRET at runtime (no rebuild when cPanel secret changes). */
 app.get('/app-config.js', (req, res) => {
-  const secret = process.env.APP_API_SECRET || '';
+  const secret = require('./services/runtimeSecrets').getAppApiSecret();
   const host = req.get('host') || '';
   const forwardedProto = (req.get('x-forwarded-proto') || '').split(',')[0].trim();
   const proto =
@@ -365,7 +365,10 @@ function onListen() {
   } catch (e) {
     console.warn('AI status check skipped:', e.message);
   }
-  if (!process.env.APP_API_SECRET) console.warn('WARNING: APP_API_SECRET missing');
+  const src = require('./services/runtimeSecrets').secretSources();
+  if (src.appApiSecret === 'generated' || src.jwtSecret === 'generated') {
+    console.log('[secrets] APP_API_SECRET/JWT_SECRET not set — using generated secrets saved in the data volume.');
+  }
 }
 
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
