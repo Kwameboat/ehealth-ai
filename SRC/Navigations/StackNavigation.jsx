@@ -23,6 +23,7 @@ import HealthAlertsScreen from '../Screen/HealthAlertsScreen';
 import HealthChatFeatureScreen from '../Screen/HealthChatFeatureScreen';
 import HealthHubScreen from '../Screen/HealthHubScreen';
 import HomeVisitScreen from '../Screen/HomeVisitScreen';
+import ProviderDashboardScreen from '../Screen/ProviderDashboardScreen';
 import JointMusclePainScreen from '../Screen/JointMusclePainScreen';
 import AccountScreen from '../Screen/AccountScreen';
 import AuthScreen from '../Screen/AuthScreen';
@@ -49,7 +50,7 @@ const Stack = createNativeStackNavigator();
 const StackNavigation = () => {
   const [initialRoute, setInitialRoute] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
-  const { loading: authLoading, backendRequired, isAuthenticated } = useAuth();
+  const { loading: authLoading, backendRequired, isAuthenticated, user } = useAuth();
 
   useEffect(() => {
     const resolveInitialRoute = async () => {
@@ -59,6 +60,8 @@ const StackNavigation = () => {
           setInitialRoute('Onboarding');
         } else if (backendRequired && !isAuthenticated) {
           setInitialRoute('Auth');
+        } else if (isAuthenticated && user?.role === 'provider') {
+          setInitialRoute('ProviderDashboard');
         } else {
           setInitialRoute('MedicalHome');
         }
@@ -73,7 +76,7 @@ const StackNavigation = () => {
     if (!authLoading) {
       resolveInitialRoute();
     }
-  }, [authLoading, backendRequired, isAuthenticated]);
+  }, [authLoading, backendRequired, isAuthenticated, user?.role]);
 
   if (isLoading || authLoading || !initialRoute) {
     return (
@@ -126,6 +129,7 @@ const StackNavigation = () => {
       <Stack.Screen name="PointsHistory" component={PointsHistoryScreen} />
       <Stack.Screen name="DoctorConsult" component={DoctorConsultScreen} />
       <Stack.Screen name="HomeVisit" component={HomeVisitScreen} />
+      <Stack.Screen name="ProviderDashboard" component={ProviderDashboardScreen} />
 
      
     </Stack.Navigator>

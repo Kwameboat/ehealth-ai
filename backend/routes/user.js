@@ -18,6 +18,7 @@ function sanitizeUser(row) {
     pointsBalance: row.points_balance,
     isActive: !!row.is_active,
     createdAt: row.created_at,
+    ...require('../services/homeVisits').roleInfoForUser(row.id),
   };
 }
 
@@ -32,6 +33,7 @@ router.get('/me', requireUserAuth, (req, res) => {
       phone: user.phone || null,
       pointsBalance: user.points_balance,
       isActive: !!user.is_active,
+      ...require('../services/homeVisits').roleInfoForUser(user.id),
     },
     pointsEnabled: isPointsEnabled(),
   });

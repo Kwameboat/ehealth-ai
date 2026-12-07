@@ -314,6 +314,16 @@ function migrateHomeVisits(database) {
     CREATE INDEX IF NOT EXISTS idx_home_visits_date ON home_visits(scheduled_date);
     CREATE INDEX IF NOT EXISTS idx_home_visits_paystack ON home_visits(paystack_reference);
   `);
+  // App login for health professionals: links a provider to a users row.
+  try {
+    database.exec(`ALTER TABLE home_care_providers ADD COLUMN user_id TEXT`);
+  } catch {
+    /* column exists */
+  }
+  database.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_providers_user ON home_care_providers(user_id) WHERE user_id IS NOT NULL`
+  );
+  database.exec(`CREATE INDEX IF NOT EXISTS idx_home_visits_provider ON home_visits(provider_id)`);
 }
 
 /** Starter price list — admin edits it in Admin → Home Visits → Services. */

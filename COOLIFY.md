@@ -77,6 +77,16 @@ Update the webhooks:
 
 You can also set the key and models after deploying, without a redeploy: **Admin → Settings & API Keys → OpenRouter**. Values saved there take priority over environment variables. Choose models at [openrouter.ai/models](https://openrouter.ai/models). Pick ones that accept *image* and *file* input (and *audio* if you want WhatsApp voice notes).
 
+**AI not answering?** Open **Admin → System → Test AI now**. It sends a real request and shows the exact problem:
+- *Not configured*: the server can't see the key. Check that the variable is named exactly `OPENROUTER_API_KEY` and that you **redeployed** after adding it (Coolify only applies env changes on redeploy/restart).
+- *API key was rejected* (401): the key is wrong or was deleted. Create a new one at openrouter.ai/settings/keys.
+- *No credits* (402): add credits at openrouter.ai/settings/credits. The default models are paid models.
+- *Model problem*: the `OPENROUTER_MODEL` value isn't a valid model ID. Clear it to use the default.
+- A key saved in **Admin → Settings & API Keys** wins over the Coolify variable, so an old key saved there overrides a new one in Coolify. If **AI provider** is set to *Gemini* there, set it back to *Auto*.
+- The app talks to the server it was loaded from (or `PUBLIC_APP_URL` if set). If you open the app on a different domain (e.g. the old cPanel site), that server needs the key too.
+
+The Coolify logs show `AI: openrouter (model: …)` at startup when the key is picked up.
+
 ### Home visits
 
 Patients book a nurse, doctor, lab technician, physiotherapist or caregiver to come to their home: **Health Services → Home Visits** in the app (the AI chat also suggests it when someone asks for a home visit).
@@ -85,6 +95,8 @@ Run it from **Admin → Home Visits**:
 1. **Services & prices**: edit the starter price list (8 services, GHS) or add your own.
 2. **Health personnel**: add the professionals who do visits (name, profession, phone, license number, areas covered).
 3. **Bookings**: open a request, assign a professional, set the status (Confirmed → On the way → In progress → Completed), adjust the price if needed, mark cash payments as paid, and add visit notes for the patient.
+
+4. **App login for professionals**: in the *Health personnel* tab click **Set login** (or **Reset login**) and give the professional an email and password (8+ characters). They sign in on the normal app login screen and go straight to their **professional dashboard**: today's and upcoming visits with the patient's phone, address, landmark, GhanaPost GPS and a Directions button. They tap *I'm on my way → Arrived — start visit → Complete visit* (with notes for the patient and "cash collected"), or *Can't attend* to hand a visit back to you (it returns to *Requested* with their reason in the admin notes). Deactivating a professional also blocks their login.
 
 Patients can pay online (Paystack MoMo or card) or at the visit. With WhatsApp connected, the patient and the assigned professional get updates automatically (the professional receives the address, landmark, GhanaPost GPS code and a map link).
 

@@ -99,6 +99,8 @@ function mapProvider(row) {
     bio: row.bio,
     photoUrl: row.photo_url,
     isActive: !!row.is_active,
+    hasLogin: !!row.user_id,
+    loginEmail: row.login_email || null,
   };
 }
 
@@ -632,7 +634,177 @@ function updateVisitByAdmin(visitId, body = {}) {
   return getVisit(visitId);
 }
 
+// ---------- Health professional app (login → dashboard) ----------
+
+const bcrypt = require('bcryptjs');
+
+/** The provider linked to an app account, or null for ordinary patients. */
+function getProviderForUser(userId) {
+  if (!userId) return null;
+  return getDb().prepare(`SELECT * FROM home_care_providers WHERE user_id = ?`).get(userId) || null;
+}
+
+/** Added to every user object the app receives (login, register, /me). */
+function roleInfoForUser(userId) {
+  const p = getProviderForUser(userId);
+  if (!p || !p.is_active) return { role: 'patient' };
+  return { role: 'provider', providerId: p.id, profession: p.profession };
+}
+
+/** Admin creates or resets a professional's app login. */
+function setProviderLogin(providerId, { email, password } = {}) {
+  const db = getDb();
+  const provider = db.prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(providerId);
+  if (!provider) throw httpError(404, 'Health professional not found');
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw httpError(400, 'Enter a valid email address');
+  if (password && String(password).length < 8) throw httpError(400, 'Password must be at least 8 characters');
+
+  const ts = now();
+  const owner = db.prepare(`SELECT id FROM users WHERE email = ?`).get(normalized);
+
+  if (provider.user_id) {
+    if (owner && owner.id !== provider.user_id) {
+      throw httpError(409, 'That email is already used by another account');
+    }
+    db.prepare(`UPDATE users SET email = ?, full_name = ?, is_active = ?, updated_at = ? WHERE id = ?`).run(
+      normalized,
+      provider.full_name,
+      provider.is_active ? 1 : 0,
+      ts,
+      provider.user_id
+    );
+    if (password) {
+      db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
+        bcrypt.hashSync(String(password), 10),
+        ts,
+        provider.user_id
+      );
+    }
+    return { userId: provider.user_id, created: false };
+  }
+
+  if (owner) {
+    throw httpError(409, 'That email already has a patient account. Use a different email for the professional login.');
+  }
+  if (!password) throw httpError(400, 'Set a password for the new login');
+  const userId = uuid();
+  db.prepare(
+    `INSERT INTO users (id, email, password_hash, full_name, points_balance, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
+  ).run(userId, normalized, bcrypt.hashSync(String(password), 10), provider.full_name, provider.is_active ? 1 : 0, ts, ts);
+  db.prepare(`UPDATE home_care_providers SET user_id = ?, updated_at = ? WHERE id = ?`).run(userId, ts, providerId);
+  return { userId, created: true };
+}
+
+/** Keep the linked login in step when admin (de)activates a professional. */
+function syncProviderLoginActive(providerId) {
+  const p = getDb().prepare(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`).get(providerId);
+  if (p?.user_id) {
+    getDb().prepare(`UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?`).run(p.is_active ? 1 : 0, now(), p.user_id);
+  }
+}
+
+/** Everything the professional needs to find and treat the patient. */
+function mapVisitForProvider(v) {
+  return {
+    id: v.id,
+    referenceCode: v.reference_code,
+    service: { id: v.service_id, name: v.service_name, icon: v.service_icon },
+    patientName: v.patient_name,
+    patientPhone: v.patient_phone,
+    address: v.address,
+    area: v.area,
+    landmark: v.landmark,
+    gpsAddress: v.gps_address,
+    latitude: v.latitude,
+    longitude: v.longitude,
+    mapUrl:
+      v.latitude != null
+        ? `https://maps.google.com/?q=${v.latitude},${v.longitude}`
+        : `https://maps.google.com/?q=${encodeURIComponent([v.address, v.area, 'Ghana'].filter(Boolean).join(', '))}`,
+    scheduledDate: v.scheduled_date,
+    scheduledDateLabel: formatVisitDate(v.scheduled_date),
+    isToday: v.scheduled_date === todayIso(),
+    timeWindow: v.time_window,
+    timeWindowLabel: TIME_WINDOWS[v.time_window] || v.time_window,
+    reason: v.reason,
+    status: v.status,
+    statusLabel: STATUS_LABELS[v.status] || v.status,
+    paymentStatus: v.payment_status,
+    amountKobo: v.amount_kobo,
+    amountDisplay: formatMoney(v.amount_kobo, v.currency),
+    collectOnVisit: !['paid', 'waived', 'refunded'].includes(v.payment_status),
+    visitSummary: v.visit_summary,
+    completedAt: v.completed_at,
+  };
+}
+
+function listProviderVisits(providerId, scope = 'upcoming') {
+  const done = scope === 'completed';
+  const statuses = done ? ['completed', 'no_show'] : ['confirmed', 'on_the_way', 'in_progress'];
+  const rows = getDb()
+    .prepare(
+      `${VISIT_SELECT} WHERE v.provider_id = ? AND v.status IN (${statuses.map(() => '?').join(',')})
+       ORDER BY v.scheduled_date ${done ? 'DESC' : 'ASC'},
+                CASE v.time_window WHEN 'morning' THEN 0 WHEN 'afternoon' THEN 1 ELSE 2 END
+       LIMIT 100`
+    )
+    .all(providerId, ...statuses);
+  return rows.map(mapVisitForProvider);
+}
+
+const PROVIDER_TRANSITIONS = {
+  confirmed: ['on_the_way', 'in_progress'],
+  on_the_way: ['in_progress'],
+  in_progress: ['completed'],
+};
+
+function providerUpdateVisit(providerId, visitId, { status, visitSummary, cashCollected } = {}) {
+  const v = getVisit(visitId);
+  if (!v || v.provider_id !== providerId) throw httpError(404, 'Visit not found');
+  const allowed = PROVIDER_TRANSITIONS[v.status] || [];
+  if (!allowed.includes(status)) throw httpError(400, `This visit is ${STATUS_LABELS[v.status] || v.status} and can’t move to that step`);
+  const update = { status };
+  if (status === 'completed') {
+    const notes = cleanText(visitSummary, 2000);
+    if (!notes || notes.length < 5) throw httpError(400, 'Add short visit notes for the patient before completing');
+    update.visitSummary = notes;
+    if (cashCollected && !['paid', 'waived', 'refunded'].includes(v.payment_status)) {
+      update.paymentStatus = 'paid';
+      getDb().prepare(`UPDATE home_visits SET payment_method = 'pay_on_visit' WHERE id = ?`).run(visitId);
+    }
+  }
+  return updateVisitByAdmin(visitId, update);
+}
+
+/** "Can't attend": hand the visit back to admin for re-assignment. */
+function providerDeclineVisit(providerId, visitId, reason) {
+  const v = getVisit(visitId);
+  if (!v || v.provider_id !== providerId) throw httpError(404, 'Visit not found');
+  if (v.status !== 'confirmed') throw httpError(400, 'Only confirmed visits that haven’t started can be handed back');
+  const note = `[${now().slice(0, 16).replace('T', ' ')}] ${v.provider_name} can't attend: ${cleanText(reason, 300) || 'no reason given'}`;
+  getDb()
+    .prepare(
+      `UPDATE home_visits SET provider_id = NULL, status = 'requested', admin_notes = TRIM(COALESCE(admin_notes, '') || char(10) || ?), updated_at = ? WHERE id = ?`
+    )
+    .run(note, now(), visitId);
+  const ops = process.env.HOME_VISIT_ALERT_PHONE;
+  if (ops) {
+    sendWhatsApp(ops, `⚠️ ${v.provider_name} can't attend ${v.reference_code} (${v.patient_name}, ${formatVisitDate(v.scheduled_date)}). Please re-assign in Admin → Home Visits.`);
+  }
+  return getVisit(visitId);
+}
+
 module.exports = {
+  getProviderForUser,
+  roleInfoForUser,
+  setProviderLogin,
+  syncProviderLoginActive,
+  mapVisitForProvider,
+  listProviderVisits,
+  providerUpdateVisit,
+  providerDeclineVisit,
   STATUSES,
   ACTIVE_STATUSES,
   TIME_WINDOWS,

@@ -37,12 +37,14 @@ const AuthScreen = () => {
     setError('');
     setBusy(true);
     try {
+      let signedIn;
       if (mode === 'login') {
-        await login(email.trim(), password);
+        signedIn = await login(email.trim(), password);
       } else {
-        await register(email.trim(), password, fullName.trim() || undefined);
+        signedIn = await register(email.trim(), password, fullName.trim() || undefined);
       }
-      resetToRoute(navigation, 'MedicalHome');
+      // Health professionals go straight to their dashboard; patients to the normal home.
+      resetToRoute(navigation, signedIn?.role === 'provider' ? 'ProviderDashboard' : 'MedicalHome');
     } catch (e) {
       setError(e.message || 'Something went wrong');
     } finally {
@@ -63,6 +65,11 @@ const AuthScreen = () => {
             {mode === 'login' ? 'Sign in to use AI health features' : 'Create an account — get welcome points'}
           </Text>
           <Text style={styles.disclaimer}>{APP_TAGLINE}</Text>
+          {mode === 'login' ? (
+            <Text style={styles.disclaimer}>
+              Health professional? Sign in with the login from your eHealth AI admin to open your dashboard.
+            </Text>
+          ) : null}
 
           {mode === 'register' && (
             <TextInput

@@ -18,6 +18,7 @@ function sanitizeUser(row) {
     pointsBalance: row.points_balance,
     isActive: !!row.is_active,
     createdAt: row.created_at,
+    ...require('../services/homeVisits').roleInfoForUser(row.id),
   };
 }
 

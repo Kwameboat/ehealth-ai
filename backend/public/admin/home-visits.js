@@ -240,7 +240,7 @@
       <div style="margin-bottom:12px"><button type="button" class="btn btn-primary" id="hp-add">Add health professional</button></div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Name</th><th>Profession</th><th>Phone</th><th>License</th><th>Areas</th><th>Active visits</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Profession</th><th>Phone</th><th>License</th><th>Areas</th><th>App login</th><th>Active visits</th><th>Status</th><th></th></tr></thead>
           <tbody>
             ${providers.map((p) => `
               <tr>
@@ -249,13 +249,15 @@
                 <td>${p.phone ? `<a class="panel-link" href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : '—'}</td>
                 <td>${esc(p.licenseNumber || '—')}</td>
                 <td>${esc(p.serviceAreas || '—')}</td>
+                <td>${p.hasLogin ? `<span class="pill pill-stable">Yes</span><br><span class="muted">${esc(p.loginEmail || '')}</span>` : '<span class="pill pill-warn">No login</span>'}</td>
                 <td>${p.activeVisits}</td>
                 <td>${p.isActive ? '<span class="pill pill-stable">Active</span>' : '<span class="pill pill-critical">Inactive</span>'}</td>
                 <td>
                   <button type="button" class="panel-link hp-edit" data-id="${p.id}">Edit</button>
+                  <button type="button" class="panel-link hp-login" data-id="${p.id}">${p.hasLogin ? 'Reset login' : 'Set app login'}</button>
                   <button type="button" class="panel-link hp-toggle" data-id="${p.id}" data-active="${p.isActive ? 1 : 0}">${p.isActive ? 'Deactivate' : 'Activate'}</button>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="8">No health personnel yet — click “Add health professional”</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="9">No health personnel yet — click “Add health professional”</td></tr>'}
           </tbody>
         </table>
       </div>`;
@@ -283,6 +285,39 @@
           } catch (err) {
             alert(err.message);
           }
+        });
+      })
+    );
+    el.querySelectorAll('.hp-login').forEach((b) =>
+      b.addEventListener('click', () => {
+        const p = providers.find((x) => x.id === b.dataset.id);
+        openModal(
+          `${p.hasLogin ? 'Reset' : 'Create'} app login — ${p.fullName}`,
+          `
+          <p class="muted" style="font-size:0.85rem;margin-bottom:12px">They sign in on the normal eHealth AI login screen with these details and go straight to their professional dashboard: assigned visits, patient address & map, and visit status updates.</p>
+          <label class="field-label">Login email<input id="hp-login-email" type="email" value="${esc(p.loginEmail || p.email || '')}" /></label>
+          <label class="field-label">${p.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="hp-login-pass" type="text" autocomplete="off" /></label>
+          <button type="button" class="btn btn-ghost btn-sm" id="hp-gen">Generate password</button>
+          <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). They can’t change it themselves yet — reset it here if needed.</p>`,
+          async () => {
+            try {
+              const email = document.getElementById('hp-login-email').value.trim();
+              const password = document.getElementById('hp-login-pass').value;
+              await api(`/home-visits/providers/${p.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
+              closeModal();
+              alert(password ? `Login saved.\n\nEmail: ${email}\nPassword: ${password}\n\nShare these with ${p.fullName}.` : 'Login email updated.');
+              window.loadHomeVisits();
+            } catch (err) {
+              alert(err.message);
+            }
+          },
+          'Save login'
+        );
+        document.getElementById('hp-gen')?.addEventListener('click', () => {
+          const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+          const arr = new Uint32Array(10);
+          crypto.getRandomValues(arr);
+          document.getElementById('hp-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
         });
       })
     );

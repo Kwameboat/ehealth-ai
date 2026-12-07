@@ -18,7 +18,12 @@ function toKobo(major) {
 // ----- Health personnel -----
 
 router.get('/providers', (req, res) => {
-  const rows = getDb().prepare(`SELECT * FROM home_care_providers ORDER BY is_active DESC, full_name`).all();
+  const rows = getDb()
+    .prepare(
+      `SELECT p.*, u.email AS login_email FROM home_care_providers p
+       LEFT JOIN users u ON u.id = p.user_id ORDER BY p.is_active DESC, p.full_name`
+    )
+    .all();
   const load = {};
   for (const r of getDb()
     .prepare(
@@ -86,8 +91,22 @@ router.patch('/providers/:id', (req, res) => {
       sets.push('updated_at = ?');
       params.push(now(), req.params.id);
       getDb().prepare(`UPDATE home_care_providers SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+      if (b.isActive !== undefined) hv.syncProviderLoginActive(req.params.id);
+      if (b.fullName !== undefined && row.user_id) {
+        getDb().prepare(`UPDATE users SET full_name = ? WHERE id = ?`).run(hv.cleanText(b.fullName, 120), row.user_id);
+      }
     }
     res.json({ provider: hv.mapProvider(getDb().prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(req.params.id)) });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+
+/** Create or reset a professional's app login (email + password). */
+router.post('/providers/:id/login', (req, res) => {
+  try {
+    const result = hv.setProviderLogin(req.params.id, req.body || {});
+    res.json({ success: true, ...result });
   } catch (e) {
     fail(res, e);
   }
