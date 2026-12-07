@@ -782,8 +782,8 @@ async function loadSystem() {
     <div class="page-intro"><div><h2>System Status</h2><p>Infrastructure and integration health</p></div></div>
     <div class="metrics-row">
       <div class="metric-card">
-        <div class="metric-header"><span>Gemini API</span><span class="pill ${s.geminiConfigured ? 'pill-stable' : 'pill-critical'}">${s.geminiConfigured ? 'ONLINE' : 'OFFLINE'}</span></div>
-        <div class="metric-value" style="font-size:1.25rem">${s.geminiConfigured ? 'Connected' : 'Not configured'}</div>
+        <div class="metric-header"><span>AI (${escapeHtml(s.aiProvider === 'openrouter' ? 'OpenRouter' : 'Gemini')})</span><span class="pill ${(s.aiConfigured ?? s.geminiConfigured) ? 'pill-stable' : 'pill-critical'}">${(s.aiConfigured ?? s.geminiConfigured) ? 'ONLINE' : 'OFFLINE'}</span></div>
+        <div class="metric-value" style="font-size:1.25rem">${(s.aiConfigured ?? s.geminiConfigured) ? 'Connected' : 'Not configured'}</div>
         <p class="metric-sub">Model: <code>${escapeHtml(s.model)}</code></p>
       </div>
       <div class="metric-card">
@@ -798,7 +798,7 @@ async function loadSystem() {
       </div>
     </div>
     <div class="panel">
-      <p class="muted">Configure <code>backend/.env</code> — GEMINI_API_KEY, APP_API_SECRET, PAYSTACK_SECRET_KEY, JWT_SECRET</p>
+      <p class="muted">Configure environment — OPENROUTER_API_KEY (or GEMINI_API_KEY), APP_API_SECRET, PAYSTACK_SECRET_KEY, JWT_SECRET</p>
       <p class="muted" style="margin-top:8px">Paystack: ${s.paystackConfigured ? 'Connected' : 'Not configured'}</p>
     </div>`;
   }, loadSystem);

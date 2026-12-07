@@ -1,7 +1,15 @@
 const https = require('https');
 const path = require('path');
 const { fork } = require('child_process');
-const { getGeminiApiKey, getGeminiModel } = require('./settings');
+const {
+  getGeminiApiKey,
+  getGeminiModel,
+  getAiProvider,
+  getOpenRouterApiKey,
+  getOpenRouterModel,
+  getOpenRouterVisionModel,
+} = require('./settings');
+const { callOpenRouter } = require('./openrouter');
 const { normalizeGeminiModel } = require('./geminiModels');
 const { sanitizePwaReply } = require('./replySanitizer');
 const {
@@ -128,7 +136,27 @@ function postGeminiJson(url, payload, timeoutMs = 22_000) {
   return postGeminiJsonDirect(url, payload, timeoutMs);
 }
 
+/**
+ * Single entry point for all AI calls. Takes Gemini-shaped input and always returns
+ * a Gemini-shaped response, whichever provider (OpenRouter or Gemini) is active.
+ */
 async function callGemini(contents, model, options = {}) {
+  if (getAiProvider() === 'openrouter') {
+    // Gemini model names (no "/") from older callers fall back to the configured OpenRouter model.
+    const explicit = typeof model === 'string' && model.includes('/') ? model : null;
+    return callOpenRouter(contents, {
+      apiKey: getOpenRouterApiKey(),
+      model: explicit || getOpenRouterModel(),
+      visionModel: explicit || getOpenRouterVisionModel(),
+      systemInstruction: options.systemInstruction,
+      generationConfig: options.generationConfig,
+      timeoutMs: options.timeoutMs || 25_000,
+    });
+  }
+  return callGeminiDirect(contents, model, options);
+}
+
+async function callGeminiDirect(contents, model, options = {}) {
   const apiKey = getGeminiApiKey();
   const useModel = normalizeGeminiModel(model || getGeminiModel());
 

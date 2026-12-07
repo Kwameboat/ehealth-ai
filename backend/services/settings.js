@@ -1,7 +1,8 @@
 const { getDb, now } = require('../db/init');
 const { DEFAULT_GEMINI_MODEL, normalizeGeminiModel } = require('./geminiModels');
 
-const SECRET_KEYS = ['gemini_api_key', 'paystack_secret_key', 'paystack_public_key'];
+const SECRET_KEYS = ['gemini_api_key', 'openrouter_api_key', 'paystack_secret_key', 'paystack_public_key'];
+const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5';
 
 function getSetting(key, fallback = null) {
   const row = getDb().prepare('SELECT value FROM system_settings WHERE key = ?').get(key);
@@ -47,6 +48,40 @@ function getGeminiApiKey() {
 function getGeminiModel() {
   const raw = getSetting('gemini_model') || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   return normalizeGeminiModel(raw);
+}
+
+function getOpenRouterApiKey() {
+  return getSetting('openrouter_api_key') || process.env.OPENROUTER_API_KEY || null;
+}
+
+/** Comma-separated: first is primary, the rest are automatic fallbacks. */
+function getOpenRouterModel() {
+  return getSetting('openrouter_model') || process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
+}
+
+/** Used when a request has images, PDFs or audio. Defaults to the main model. */
+function getOpenRouterVisionModel() {
+  return getSetting('openrouter_vision_model') || process.env.OPENROUTER_VISION_MODEL || getOpenRouterModel();
+}
+
+/**
+ * 'openrouter' or 'gemini'. Explicit choice (Admin or AI_PROVIDER) wins when its key
+ * is set; otherwise OpenRouter is used whenever an OpenRouter key exists.
+ */
+function getAiProvider() {
+  const choice = String(getSetting('ai_provider') || process.env.AI_PROVIDER || '').toLowerCase();
+  if (choice === 'gemini' && getGeminiApiKey()) return 'gemini';
+  if (choice === 'openrouter' && getOpenRouterApiKey()) return 'openrouter';
+  return getOpenRouterApiKey() ? 'openrouter' : 'gemini';
+}
+
+/** Key of the active provider — use this for "is AI configured?" checks. */
+function getAiApiKey() {
+  return getAiProvider() === 'openrouter' ? getOpenRouterApiKey() : getGeminiApiKey();
+}
+
+function getActiveAiModel() {
+  return getAiProvider() === 'openrouter' ? getOpenRouterModel() : getGeminiModel();
 }
 
 function getPaystackSecretKey() {
@@ -103,6 +138,13 @@ module.exports = {
   getAllSettings,
   getGeminiApiKey,
   getGeminiModel,
+  getOpenRouterApiKey,
+  getOpenRouterModel,
+  getOpenRouterVisionModel,
+  getAiProvider,
+  getAiApiKey,
+  getActiveAiModel,
+  DEFAULT_OPENROUTER_MODEL,
   getPaystackSecretKey,
   getPaystackPublicKey,
   getPaymentCurrency,

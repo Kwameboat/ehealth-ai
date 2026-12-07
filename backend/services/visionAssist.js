@@ -1,4 +1,4 @@
-const { getGeminiApiKey } = require('./settings');
+const { getAiApiKey } = require('./settings');
 const { callGemini } = require('./gemini');
 
 const VISION_MODEL = 'gemini-2.0-flash';
@@ -22,7 +22,7 @@ function parseJsonBlock(text) {
 async function analyzeMedicineImage(base64, mimeType = 'image/jpeg') {
   const b64 = normalizeBase64(base64);
   if (!b64) throw new Error('Image data required');
-  if (!getGeminiApiKey()) throw new Error('Gemini API key not configured');
+  if (!getAiApiKey()) throw new Error('AI API key not configured');
 
   const prompt = `Analyze this medicine/packaging image for a Ghana health app.
 Return ONLY valid JSON (no markdown):
@@ -72,7 +72,7 @@ If unclear, still return JSON with lower confidence and explain in warnings.`;
 async function analyzePrescriptionImage(base64, mimeType = 'image/jpeg', caption = '') {
   const b64 = normalizeBase64(base64);
   if (!b64) throw new Error('Image data required');
-  if (!getGeminiApiKey()) throw new Error('Gemini API key not configured');
+  if (!getAiApiKey()) throw new Error('AI API key not configured');
 
   const prompt = `Analyze this medicine/prescription image for a Ghana health app.
 Return ONLY valid JSON (no markdown):

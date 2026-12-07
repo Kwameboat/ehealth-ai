@@ -5,6 +5,7 @@ exports.createWhatsAppRouters = createWhatsAppRouters;
 const adminRouter_1 = require("./adminRouter");
 const webhookRouter_1 = require("./webhookRouter");
 const scheduler_1 = require("./scheduler");
+const config_1 = require("./config");
 let schedulerStarted = false;
 function createWhatsAppRouters(deps) {
     const config = (0, config_1.getWhatsAppConfig)(deps);
@@ -20,8 +21,8 @@ function createWhatsAppRouters(deps) {
         webhookRouter: (0, webhookRouter_1.createWebhookRouter)(deps),
     };
 }
-var config_1 = require("./config");
-Object.defineProperty(exports, "getWhatsAppConfig", { enumerable: true, get: function () { return config_1.getWhatsAppConfig; } });
-Object.defineProperty(exports, "updateWhatsAppConfig", { enumerable: true, get: function () { return config_1.updateWhatsAppConfig; } });
+var config_2 = require("./config");
+Object.defineProperty(exports, "getWhatsAppConfig", { enumerable: true, get: function () { return config_2.getWhatsAppConfig; } });
+Object.defineProperty(exports, "updateWhatsAppConfig", { enumerable: true, get: function () { return config_2.updateWhatsAppConfig; } });
 var phone_1 = require("./phone");
 Object.defineProperty(exports, "normalizePhone", { enumerable: true, get: function () { return phone_1.normalizePhone; } });

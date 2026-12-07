@@ -3,7 +3,7 @@ const { getDb, uuid, now } = require('../db/init');
 const { ensureDbReady } = require('../db/ensureDb');
 const { requireAdminAuth } = require('../middleware/adminAuth');
 const { deductPoints, getUserBalance, PointsError } = require('../services/points');
-const { getSetting, setSetting, getGeminiApiKey } = require('../services/settings');
+const { getSetting, setSetting, getAiApiKey } = require('../services/settings');
 const { findNearbyFacilities } = require('../services/nearbyPlaces');
 const { initializeTransaction } = require('../services/paystack');
 
@@ -23,7 +23,8 @@ function buildDeps() {
     now,
     getSetting,
     setSetting,
-    getGeminiApiKey,
+    // Name kept for the WhatsApp module's interface; returns the active provider's key.
+    getGeminiApiKey: getAiApiKey,
     deductPoints,
     getUserBalance,
     requireAdminAuth,

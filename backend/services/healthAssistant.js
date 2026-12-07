@@ -1,4 +1,4 @@
-const { getGeminiApiKey } = require('./settings');
+const { getAiApiKey } = require('./settings');
 const { callGemini } = require('./gemini');
 const { sanitizePwaReply } = require('./replySanitizer');
 const {
@@ -27,8 +27,8 @@ function sleep(ms) {
 }
 
 async function specialtyAnswer(systemPrompt, question, history = []) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) throw new Error('Gemini API key not configured');
+  const apiKey = getAiApiKey();
+  if (!apiKey) throw new Error('AI API key not configured');
   const contents = [];
   for (const msg of history.slice(-10)) {
     if (!msg?.text) continue;

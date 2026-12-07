@@ -6,7 +6,6 @@ exports.analyzeAudio = analyzeAudio;
 exports.analyzeLabOrMedicineImage = analyzeLabOrMedicineImage;
 exports.extractPrescriptionFromImage = extractPrescriptionFromImage;
 exports.analyzeWithSpecialtyPrompt = analyzeWithSpecialtyPrompt;
-const { postJson } = require('../../services/httpsJson');
 const TEXT_MODEL = 'gemini-2.5-flash';
 exports.TEXT_MODEL = TEXT_MODEL;
 const VISION_MODEL = 'gemini-2.5-pro';
@@ -15,14 +14,15 @@ function extractText(data) {
     const parts = data?.candidates?.[0]?.content?.parts || [];
     return parts.map((p) => p.text || '').join('').trim();
 }
-async function geminiGenerate(apiKey, model, parts) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const { status, data } = await postJson(url, {
-        contents: [{ role: 'user', parts }],
-    }, 22_000);
-    if (status < 200 || status >= 300) {
-        throw new Error(data?.error?.message || `Gemini request failed (${status})`);
-    }
+/**
+ * Routes through the backend's shared AI entry point (services/gemini.js → callGemini),
+ * which uses OpenRouter or Gemini depending on Admin → Settings & Keys.
+ * `apiKey` is kept in the signature for compatibility; the shared layer reads the active key.
+ */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { callGemini } = require('../../services/gemini');
+async function geminiGenerate(_apiKey, model, parts) {
+    const data = await callGemini([{ role: 'user', parts }], model, { timeoutMs: 45000 });
     return extractText(data);
 }
 async function analyzeText(apiKey, systemPrompt, userText, history = []) {

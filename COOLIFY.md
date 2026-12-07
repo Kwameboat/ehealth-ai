@@ -39,8 +39,11 @@ Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The
 | `JWT_SECRET` | ✅ | Long random string (`openssl rand -hex 32`). |
 | `ADMIN_PASSWORD` | ✅ | Admin console password. |
 | `ADMIN_USERNAME` | | Defaults to `admin`. |
-| `GEMINI_API_KEY` | ✅ for AI | Google AI Studio key. |
-| `GEMINI_MODEL` | | Defaults to `gemini-2.5-flash`. |
+| `OPENROUTER_API_KEY` | ✅ for AI | From [openrouter.ai/keys](https://openrouter.ai/keys). Powers every AI feature (chat, symptom checker, lab reports and PDFs, medicine photos, WhatsApp text, images and voice notes). |
+| `OPENROUTER_MODEL` | | Defaults to `google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5`. Comma-separated: the first is used, the others are automatic fallbacks. |
+| `OPENROUTER_VISION_MODEL` | | Optional model for images, PDFs and audio. Defaults to `OPENROUTER_MODEL`. It must accept those inputs (check the model page on OpenRouter). |
+| `AI_PROVIDER` | | `openrouter` or `gemini`. By default OpenRouter is used whenever its key is set. |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | | Optional. Calls Google Gemini directly, used only without an OpenRouter key. |
 | `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` | for payments | `sk_live_…` / `pk_live_…` |
 | `PAYSTACK_CALLBACK_URL` | for payments | `https://your-domain/payment/callback.html` |
 | `PUBLIC_APP_URL` | optional | Public URL, e.g. `https://www.ehealthaigh.com`. If you leave it empty, the request host is used. |
@@ -68,6 +71,10 @@ Update the webhooks:
 |---------|-----|
 | Paystack | `https://your-domain/api/payments/webhook` |
 | WhatsApp (Evolution) | `https://your-domain/whatsapp-webhook` |
+
+### AI provider (OpenRouter)
+
+You can also set the key and models after deploying, without a redeploy: **Admin → Settings & API Keys → OpenRouter**. Values saved there take priority over environment variables. Choose models at [openrouter.ai/models](https://openrouter.ai/models). Pick ones that accept *image* and *file* input (and *audio* if you want WhatsApp voice notes).
 
 ### Migrating the existing database
 

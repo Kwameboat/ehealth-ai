@@ -12,25 +12,25 @@ function extractText(data: {
   return parts.map((p) => p.text || '').join('').trim();
 }
 
-async function geminiGenerate(apiKey: string, model: string, parts: GeminiPart[]): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-    }),
-  });
+type AiResponse = {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+};
+type CallAi = (
+  contents: Array<{ role: string; parts: GeminiPart[] }>,
+  model?: string,
+  options?: { timeoutMs?: number }
+) => Promise<AiResponse>;
 
-  const data = (await res.json()) as {
-    error?: { message?: string };
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
+/**
+ * Routes through the backend's shared AI entry point (services/gemini.js → callGemini),
+ * which uses OpenRouter or Gemini depending on Admin → Settings & Keys.
+ * `apiKey` is kept in the signature for compatibility; the shared layer reads the active key.
+ */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { callGemini } = require('../../services/gemini') as { callGemini: CallAi };
 
-  if (!res.ok) {
-    throw new Error(data?.error?.message || `Gemini request failed (${res.status})`);
-  }
-
+async function geminiGenerate(_apiKey: string, model: string, parts: GeminiPart[]): Promise<string> {
+  const data = await callGemini([{ role: 'user', parts }], model, { timeoutMs: 45_000 });
   return extractText(data);
 }
 

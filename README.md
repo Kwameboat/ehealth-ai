@@ -8,7 +8,7 @@ AI-powered health assistance app (Expo + React Native) with admin dashboard, poi
 
 - **App:** Expo SDK 53, React Native, expo-router (web + mobile)
 - **API:** Node.js, Express, SQLite (`better-sqlite3`)
-- **AI:** Google Gemini (server-side)
+- **AI:** OpenRouter (any model; default Gemini 3.1 Flash Lite with Claude Haiku fallback) or Google Gemini direct. Server-side only.
 - **Payments:** Paystack
 
 ## Quick start

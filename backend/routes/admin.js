@@ -8,6 +8,12 @@ const {
   setSetting,
   getSetting,
   getGeminiApiKey,
+  getOpenRouterApiKey,
+  getOpenRouterModel,
+  getOpenRouterVisionModel,
+  getAiProvider,
+  getAiApiKey,
+  getActiveAiModel,
   getGeminiModel,
   getPaystackSecretKey,
   getPaystackPublicKey,
@@ -271,7 +277,15 @@ function isMaskedSecret(value) {
 router.get('/integrations', (req, res) => {
   const { isConfigured: paystackOk } = require('../services/paystack');
   res.json({
+    aiProvider: getAiProvider(),
+    aiProviderSetting: getSetting('ai_provider') || process.env.AI_PROVIDER || 'auto',
+    aiConfigured: !!getAiApiKey(),
+    activeModel: getActiveAiModel(),
     geminiConfigured: !!getGeminiApiKey(),
+    openrouterConfigured: !!getOpenRouterApiKey(),
+    openrouterModel: getOpenRouterModel(),
+    openrouterVisionModel: getOpenRouterVisionModel(),
+    openrouterKeyPreview: getOpenRouterApiKey() ? `${getOpenRouterApiKey().slice(0, 8)}••••` : '',
     paystackConfigured: paystackOk(),
     paystackPublicConfigured: !!getPaystackPublicKey(),
     geminiModel: getGeminiModel(),
@@ -289,7 +303,25 @@ router.put('/integrations', (req, res) => {
     paystackPublicKey,
     geminiModel,
     paymentCurrency,
+    openrouterApiKey,
+    openrouterModel,
+    openrouterVisionModel,
+    aiProvider,
   } = req.body || {};
+
+  if (openrouterApiKey !== undefined && !isMaskedSecret(openrouterApiKey)) {
+    setSetting('openrouter_api_key', openrouterApiKey.trim());
+  }
+  if (openrouterModel !== undefined && openrouterModel.trim()) {
+    setSetting('openrouter_model', openrouterModel.trim());
+  }
+  if (openrouterVisionModel !== undefined) {
+    // Empty = use the main model for images/PDFs/audio too.
+    setSetting('openrouter_vision_model', openrouterVisionModel.trim());
+  }
+  if (aiProvider !== undefined && ['auto', 'openrouter', 'gemini'].includes(aiProvider)) {
+    setSetting('ai_provider', aiProvider === 'auto' ? '' : aiProvider);
+  }
 
   if (geminiApiKey !== undefined && !isMaskedSecret(geminiApiKey)) {
     setSetting('gemini_api_key', geminiApiKey.trim());
@@ -306,6 +338,10 @@ router.put('/integrations', (req, res) => {
   const { isConfigured: paystackOk } = require('../services/paystack');
   res.json({
     success: true,
+    aiProvider: getAiProvider(),
+    aiConfigured: !!getAiApiKey(),
+    activeModel: getActiveAiModel(),
+    openrouterConfigured: !!getOpenRouterApiKey(),
     geminiConfigured: !!getGeminiApiKey(),
     paystackConfigured: paystackOk(),
   });
@@ -314,12 +350,15 @@ router.put('/integrations', (req, res) => {
 router.get('/system-status', (req, res) => {
   const { isConfigured: paystackOk } = require('../services/paystack');
   res.json({
+    aiProvider: getAiProvider(),
+    aiConfigured: !!getAiApiKey(),
     geminiConfigured: !!getGeminiApiKey(),
+    openrouterConfigured: !!getOpenRouterApiKey(),
     appSecretConfigured: !!process.env.APP_API_SECRET,
     jwtConfigured: !!process.env.JWT_SECRET,
     paystackConfigured: paystackOk(),
     pointsEnabled: getSetting('points_enabled', 'true') === 'true',
-    model: getGeminiModel(),
+    model: getActiveAiModel(),
     paymentCurrency: getPaymentCurrency(),
   });
 });
