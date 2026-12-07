@@ -1,5 +1,5 @@
 // DiarrheaConstipationScreen.js
-import { FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome5, Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Speech from 'expo-speech';
 import {
@@ -323,7 +323,7 @@ const DiarrheaConstipationScreen = ({ navigation }) => {
           </View>
         ) : (
           <View style={[styles.placeholderContainer, { backgroundColor: theme.colors.card }]}>
-            <FontAwesome5 
+            <MaterialCommunityIcons 
               name="stomach" 
               size={80} 
               color={theme.colors.primary} 

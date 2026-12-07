@@ -41,7 +41,7 @@ export function useResponsive() {
         ? 220
         : isTablet
           ? (width - horizontalPadding * 2 - 12) / 2
-          : Math.min(width * 0.78, 300),
+          : Math.min(width * 0.62, 260),
       useQuickGrid: isTablet,
       heroTitleSize: isSmallPhone ? 24 : isPhone ? 28 : isTablet ? 32 : 36,
       heroLineHeight: isSmallPhone ? 30 : isPhone ? 36 : isTablet ? 40 : 44,

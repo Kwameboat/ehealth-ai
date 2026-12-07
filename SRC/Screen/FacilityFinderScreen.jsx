@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { fetchNearbyFacilities } from '../services/healthApi';
 
@@ -38,7 +38,7 @@ export default function FacilityFinderScreen({ navigation, route }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Find Care Near You" subtitle="Pharmacy, lab, clinic, hospital">
+    <HealthFeatureLayout navigation={navigation} title="Find Care Near You" subtitle="Find a pharmacy, lab, clinic or hospital near you." icon="map-marker-radius-outline">
       <View style={styles.tabs}>
         {TYPES.map((t) => (
           <TouchableOpacity key={t.id} style={[styles.tab, type === t.id && styles.tabActive]} onPress={() => setType(t.id)}>
@@ -65,7 +65,7 @@ export default function FacilityFinderScreen({ navigation, route }) {
             {item.phone ? <Text style={styles.phone}>{item.phone}</Text> : null}
           </TouchableOpacity>
         )}
-        ListEmptyComponent={!busy && !error ? <Text style={styles.empty}>Search to see nearby places</Text> : null}
+        ListEmptyComponent={!busy && !error ? <EmptyState icon="map-search-outline" title="Find places near you" text="Choose a type above and tap Use my location." /> : null}
       />
     </HealthFeatureLayout>
   );

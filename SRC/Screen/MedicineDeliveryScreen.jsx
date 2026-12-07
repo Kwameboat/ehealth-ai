@@ -26,7 +26,7 @@ export default function MedicineDeliveryScreen({ navigation, route }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Medicine Delivery" subtitle="Pay with MoMo — pharmacy partners deliver">
+    <HealthFeatureLayout navigation={navigation} title="Medicine Delivery" subtitle="Order your medicine, pay with MoMo and a partner pharmacy delivers." icon="truck-delivery-outline">
       <TextInput
         style={styles.input}
         placeholder="Medicine name (e.g. Metformin 500mg)"

@@ -1,5 +1,5 @@
 // StomachPainScreen.js
-import { FontAwesome5, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome5, Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Speech from 'expo-speech';
 import {
@@ -205,7 +205,7 @@ const StomachPainScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Cramping, sharp, dull..."
+                placeholder="e.g. cramping"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={painType}
                 onChangeText={setPainType}
@@ -220,7 +220,7 @@ const StomachPainScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Upper, lower, left, right..."
+                placeholder="e.g. lower right"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={painLocation}
                 onChangeText={setPainLocation}
@@ -235,7 +235,7 @@ const StomachPainScreen = ({ navigation }) => {
               color: theme.colors.text,
               borderColor: theme.colors.border 
             }]}
-            placeholder="Rate your pain from 1 to 10"
+            placeholder="1 (mild) to 10 (worst)"
             placeholderTextColor={theme.colors.textSecondary}
             keyboardType="numeric"
             value={painSeverity}
@@ -355,7 +355,7 @@ const StomachPainScreen = ({ navigation }) => {
           </View>
         ) : (
           <View style={[styles.placeholderContainer, { backgroundColor: theme.colors.card }]}>
-            <FontAwesome5 
+            <MaterialCommunityIcons 
               name="stomach" 
               size={80} 
               color={theme.colors.primary} 

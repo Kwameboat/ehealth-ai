@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { createFamilyProfile, deleteFamilyProfile, fetchFamilyProfiles } from '../services/healthApi';
 
@@ -59,7 +59,7 @@ export default function FamilyProfilesScreen({ navigation }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Family Profiles" subtitle="Track health for loved ones">
+    <HealthFeatureLayout navigation={navigation} title="Family Profiles" subtitle="Keep health details for the people you care for." icon="account-group">
       <TextInput style={styles.input} placeholder="Name" placeholderTextColor={med.textMuted} value={name} onChangeText={setName} />
       <TextInput style={styles.input} placeholder="Relationship (e.g. Mother)" placeholderTextColor={med.textMuted} value={relationship} onChangeText={setRelationship} />
       <TextInput style={styles.input} placeholder="Phone (optional)" placeholderTextColor={med.textMuted} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
@@ -84,7 +84,7 @@ export default function FamilyProfilesScreen({ navigation }) {
             </TouchableOpacity>
           </View>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No family profiles yet</Text>}
+        ListEmptyComponent={<EmptyState icon="account-heart-outline" title="No family profiles yet" text="Add a parent, child or partner to book and track care for them." />}
       />
     </HealthFeatureLayout>
   );

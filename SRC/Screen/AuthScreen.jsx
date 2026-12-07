@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useMemo, useState } from 'react';
 import {
@@ -15,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AppLogo from '../Components/AppLogo';
 import PasswordInput from '../Components/PasswordInput';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
-import { APP_TAGLINE } from '../constants/branding';
 import { useNavigation } from '@react-navigation/native';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { useAuth } from '../Context/AuthContext';
@@ -61,15 +61,10 @@ const AuthScreen = () => {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <AppLogo size="medium" showTagline />
+          <Text style={styles.heading}>{mode === 'login' ? 'Welcome back' : 'Create your account'}</Text>
           <Text style={styles.subtitle}>
-            {mode === 'login' ? 'Sign in to use AI health features' : 'Create an account — get welcome points'}
+            {mode === 'login' ? 'Sign in to chat with Agyenim and use all health features.' : 'Free to join — you get welcome points to start.'}
           </Text>
-          <Text style={styles.disclaimer}>{APP_TAGLINE}</Text>
-          {mode === 'login' ? (
-            <Text style={styles.disclaimer}>
-              Health professional? Sign in with the login from your eHealth AI admin to open your dashboard.
-            </Text>
-          ) : null}
 
           {mode === 'register' && (
             <TextInput
@@ -114,7 +109,14 @@ const AuthScreen = () => {
             </Text>
           </TouchableOpacity>
 
-          <Text style={styles.hint}>Points are deducted per feature. Buy more points anytime via Paystack.</Text>
+          {mode === 'login' ? (
+            <View style={styles.proHint}>
+              <MaterialCommunityIcons name="stethoscope" size={18} color={med.primary} />
+              <Text style={styles.proHintText}>
+                Health professional? Use the login your eHealth AI admin gave you — you'll go straight to your dashboard.
+              </Text>
+            </View>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -126,7 +128,20 @@ const createStyles = (med) => StyleSheet.create({
   flex: { flex: 1 },
   themeRow: { position: 'absolute', top: 12, right: 16, zIndex: 10 },
   scroll: { flexGrow: 1, justifyContent: 'center', padding: 28, maxWidth: 420, alignSelf: 'center', width: '100%' },
-  subtitle: { color: med.textMuted, marginBottom: 28, lineHeight: 22 },
+  heading: { color: med.text, fontSize: 24, fontWeight: '800', textAlign: 'center', marginTop: 8 },
+  subtitle: { color: med.textMuted, marginTop: 6, marginBottom: 24, lineHeight: 21, textAlign: 'center' },
+  proHint: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'flex-start',
+    marginTop: 28,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: med.card,
+    borderWidth: 1,
+    borderColor: med.cardBorder,
+  },
+  proHintText: { flex: 1, color: med.textMuted, fontSize: 12, lineHeight: 18 },
   input: {
     backgroundColor: med.inputBg,
     borderWidth: 1,

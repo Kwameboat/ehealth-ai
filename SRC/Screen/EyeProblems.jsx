@@ -205,7 +205,7 @@ const EyeProblemsScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Redness, pain, blurry vision..."
+                placeholder="e.g. redness"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={symptomType}
                 onChangeText={setSymptomType}
@@ -220,7 +220,7 @@ const EyeProblemsScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Mild, moderate, severe"
+                placeholder="e.g. mild"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={severity}
                 onChangeText={setSeverity}
@@ -235,7 +235,7 @@ const EyeProblemsScreen = ({ navigation }) => {
               color: theme.colors.text,
               borderColor: theme.colors.border 
             }]}
-            placeholder="How long have you had these symptoms?"
+            placeholder="e.g. 3 days, 1 week"
             placeholderTextColor={theme.colors.textSecondary}
             value={duration}
             onChangeText={setDuration}

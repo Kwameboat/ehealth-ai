@@ -255,7 +255,7 @@ const ChestPainScreen = ({ navigation }) => {
               onPress={() => setPainType('pressure')}
             >
               <Ionicons 
-                name="compress" 
+                name="contract-outline" 
                 size={24} 
                 color={painType === 'pressure' ? theme.colors.primary : theme.colors.textSecondary} 
               />

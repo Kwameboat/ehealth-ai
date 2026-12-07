@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { fetchBpLogs, logBp } from '../services/healthApi';
 
@@ -43,7 +43,7 @@ export default function BpTrackerScreen({ navigation }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="BP Tracker" subtitle="Log readings — e.g. BP: 120/80">
+    <HealthFeatureLayout navigation={navigation} title="BP Tracker" subtitle="Log your blood pressure to spot trends. Type it like 120/80." icon="heart-pulse">
       <TextInput
         style={styles.input}
         placeholder="120/80"
@@ -67,7 +67,7 @@ export default function BpTrackerScreen({ navigation }) {
             <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
           </View>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No readings yet</Text>}
+        ListEmptyComponent={<EmptyState icon="heart-pulse" title="No readings yet" text="Your logged readings will appear here." />}
       />
     </HealthFeatureLayout>
   );

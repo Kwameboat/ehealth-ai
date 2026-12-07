@@ -205,7 +205,7 @@ const SkinIssuesScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Rash, acne, eczema..."
+                placeholder="e.g. rash"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={skinCondition}
                 onChangeText={setSkinCondition}
@@ -220,7 +220,7 @@ const SkinIssuesScreen = ({ navigation }) => {
                   color: theme.colors.text,
                   borderColor: theme.colors.border 
                 }]}
-                placeholder="Face, arms, legs..."
+                placeholder="e.g. arms"
                 placeholderTextColor={theme.colors.textSecondary}
                 value={affectedArea}
                 onChangeText={setAffectedArea}
@@ -235,7 +235,7 @@ const SkinIssuesScreen = ({ navigation }) => {
               color: theme.colors.text,
               borderColor: theme.colors.border 
             }]}
-            placeholder="How long have you had these symptoms?"
+            placeholder="e.g. 3 days, 1 week"
             placeholderTextColor={theme.colors.textSecondary}
             value={duration}
             onChangeText={setDuration}

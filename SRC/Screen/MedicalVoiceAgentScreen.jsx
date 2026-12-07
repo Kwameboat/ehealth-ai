@@ -393,6 +393,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={styles.quickScroll}
             contentContainerStyle={styles.quickRow}
           >
             {quickTopics.map((t, idx) => (
@@ -402,7 +403,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
                 onPress={() => onQuickTap(t)}
                 disabled={isLoading || isListening}
               >
-                <Icon name="flash" size={16} color="#fff" />
+                <Icon name="flash" size={14} color="#5e35b1" />
                 <Text style={styles.chipText}>{t}</Text>
               </TouchableOpacity>
             ))}
@@ -590,18 +591,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
+    alignItems: "center",
   },
+  quickScroll: { flexGrow: 0, flexShrink: 0 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
+    alignSelf: "flex-start",
     gap: 6,
-    backgroundColor: "#5e35b1",
-    paddingVertical: 10,
+    backgroundColor: "#ede7f6",
+    borderWidth: 1,
+    borderColor: "#d1c4e9",
+    paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 16,
+    borderRadius: 18,
     marginRight: 8,
   },
-  chipText: { color: "#fff", fontSize: 13, fontWeight: "600" },
+  chipText: { color: "#4527a0", fontSize: 13, fontWeight: "600" },
 
   conversation: { flex: 1, paddingHorizontal: 14, backgroundColor: "#f5f7fa" },
   messageRow: {

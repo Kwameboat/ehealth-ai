@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { createReminder, deleteReminder, fetchReminders, markReminderTaken, snoozeReminder } from '../services/healthApi';
 
@@ -42,7 +42,7 @@ export default function MedicationRemindersScreen({ navigation, route }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Medication Reminders" subtitle="Daily dose schedules">
+    <HealthFeatureLayout navigation={navigation} title="Medication Reminders" subtitle="Set daily dose times so you never miss a medicine." icon="pill">
       <TextInput style={styles.input} placeholder="Medicine name" placeholderTextColor={med.textMuted} value={medicationName} onChangeText={setMedicationName} />
       <TextInput style={styles.input} placeholder="Dosage instructions" placeholderTextColor={med.textMuted} value={dosageText} onChangeText={setDosageText} />
       <TextInput style={styles.input} placeholder="Times e.g. 08:00, 20:00" placeholderTextColor={med.textMuted} value={times} onChangeText={setTimes} />
@@ -72,7 +72,7 @@ export default function MedicationRemindersScreen({ navigation, route }) {
             </View>
           </View>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No reminders yet</Text>}
+        ListEmptyComponent={<EmptyState icon="alarm" title="No reminders yet" text="Add a medicine above with the times you take it." />}
       />
     </HealthFeatureLayout>
   );

@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { fetchBroadcasts, markBroadcastRead } from '../services/healthApi';
 
@@ -27,7 +27,7 @@ export default function HealthAlertsScreen({ navigation }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Health Alerts" subtitle="Broadcasts from your clinic">
+    <HealthFeatureLayout navigation={navigation} title="Health Alerts" subtitle="Health notices and updates from eHealth AI." icon="bell-ring-outline">
       <FlatList
         data={broadcasts}
         keyExtractor={(b) => b.id}
@@ -39,7 +39,7 @@ export default function HealthAlertsScreen({ navigation }) {
             <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
           </TouchableOpacity>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No alerts yet — admin broadcasts appear here</Text>}
+        ListEmptyComponent={<EmptyState icon="bell-outline" title="You're all caught up" text="New health alerts will appear here." />}
       />
     </HealthFeatureLayout>
   );

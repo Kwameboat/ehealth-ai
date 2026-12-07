@@ -82,7 +82,7 @@ export default function DoctorConsultScreen({ navigation }) {
   };
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Video Consultation" subtitle="Book a doctor video call">
+    <HealthFeatureLayout navigation={navigation} title="Video Consultation" subtitle="Talk to a licensed doctor by video from home." icon="video-outline">
       <View style={styles.tabs}>
         <TouchableOpacity style={[styles.tab, tab === 'doctors' && styles.tabActive]} onPress={() => setTab('doctors')}>
           <Text style={[styles.tabText, tab === 'doctors' && styles.tabTextActive]}>Doctors</Text>

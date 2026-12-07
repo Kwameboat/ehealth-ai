@@ -1,5 +1,5 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,8 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AppLogo from '../Components/AppLogo';
-import { APP_TAGLINE } from '../constants/branding';
+import ScreenHeaderBar from '../Components/ScreenHeaderBar';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { useAuth } from '../Context/AuthContext';
 import {
@@ -132,25 +131,31 @@ const BuyPointsScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <LinearGradient colors={['#0a1628', '#0B1220', '#0a0e17']} style={StyleSheet.absoluteFill} />
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScreenHeaderBar title="Points" />
       <ScrollView contentContainerStyle={styles.scroll}>
-        <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()}>
-          <Text style={styles.backText}>← Back</Text>
-        </TouchableOpacity>
-
-        <AppLogo size="small" showTagline />
-        <Text style={styles.disclaimer}>{APP_TAGLINE}</Text>
-
+        <View style={styles.inner}>
         <View style={styles.balanceCard}>
-          <Text style={styles.balanceLabel}>Your balance</Text>
-          <Text style={styles.balanceValue}>{user?.pointsBalance ?? 0} points</Text>
+          <View style={styles.balanceIcon}>
+            <MaterialCommunityIcons name="star-circle" size={30} color="#F59E0B" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.balanceLabel}>Your balance</Text>
+            <Text style={styles.balanceValue}>{user?.pointsBalance ?? 0} points</Text>
+          </View>
+          <TouchableOpacity onPress={() => navigation.navigate('PointsHistory')}>
+            <Text style={styles.historyLink}>History</Text>
+          </TouchableOpacity>
         </View>
+        <Text style={styles.explain}>AI features use a few points each. Top up any time with MoMo or card.</Text>
 
         {loading ? (
           <ActivityIndicator color={med.primary} style={{ marginTop: 40 }} />
         ) : !paystackEnabled ? (
-          <Text style={styles.hint}>Paystack is not configured on the server. Contact your administrator.</Text>
+          <View style={styles.notice}>
+            <MaterialCommunityIcons name="information-outline" size={20} color={med.textMuted} />
+            <Text style={styles.hint}>Buying points online isn't available right now. Please try again later.</Text>
+          </View>
         ) : (
           <>
             <Text style={styles.sectionTitle}>Buy more points</Text>
@@ -161,12 +166,14 @@ const BuyPointsScreen = () => {
                 onPress={() => handleBuy(pkg.id)}
                 disabled={busy || autoVerifying}
               >
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.pkgName}>{pkg.name}</Text>
-                  <Text style={styles.pkgDesc}>{pkg.description}</Text>
+                  {pkg.description ? <Text style={styles.pkgDesc}>{pkg.description}</Text> : null}
                   <Text style={styles.pkgPoints}>{pkg.points} points</Text>
                 </View>
-                <Text style={styles.pkgPrice}>{formatMoney(pkg.amountMinor, pkg.currency, pkg.amountDisplay)}</Text>
+                <View style={styles.pricePill}>
+                  <Text style={styles.pkgPrice}>{formatMoney(pkg.amountMinor, pkg.currency, pkg.amountDisplay)}</Text>
+                </View>
               </TouchableOpacity>
             ))}
 
@@ -185,6 +192,7 @@ const BuyPointsScreen = () => {
             )}
           </>
         )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -193,57 +201,72 @@ const BuyPointsScreen = () => {
 const createStyles = (med) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: med.bg },
-    scroll: { padding: 24, paddingBottom: 48 },
-    back: { marginBottom: 16 },
-    backText: { color: med.primary, fontWeight: '600' },
-    disclaimer: {
-      textAlign: 'center',
-      color: med.textMuted,
-      fontSize: 11,
-      marginTop: 4,
-      marginBottom: 24,
-    },
+    scroll: { padding: 16, paddingTop: 20, paddingBottom: 48 },
+    inner: { width: '100%', maxWidth: 560, alignSelf: 'center' },
     balanceCard: {
-      backgroundColor: med.surface,
-      borderRadius: 16,
-      padding: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      backgroundColor: med.card,
+      borderRadius: 18,
+      padding: 18,
       borderWidth: 1,
       borderColor: med.cardBorder,
-      marginBottom: 28,
+    },
+    balanceIcon: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      backgroundColor: 'rgba(245, 158, 11, 0.12)',
       alignItems: 'center',
+      justifyContent: 'center',
     },
     balanceLabel: { color: med.textMuted, fontSize: 13 },
-    balanceValue: { color: '#00C9A7', fontSize: 32, fontWeight: '800', marginTop: 4 },
-    sectionTitle: { color: med.text, fontSize: 18, fontWeight: '700', marginBottom: 14 },
+    balanceValue: { color: med.text, fontSize: 26, fontWeight: '800', marginTop: 2 },
+    historyLink: { color: med.primary, fontWeight: '700' },
+    explain: { color: med.textMuted, fontSize: 13, lineHeight: 19, marginTop: 12, marginBottom: 24 },
+    sectionTitle: { color: med.text, fontSize: 17, fontWeight: '700', marginBottom: 12 },
     packageCard: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      backgroundColor: med.surface,
-      borderRadius: 14,
-      padding: 18,
+      gap: 12,
+      backgroundColor: med.card,
+      borderRadius: 16,
+      padding: 16,
       marginBottom: 12,
       borderWidth: 1,
       borderColor: med.cardBorder,
     },
     pkgName: { color: med.text, fontWeight: '700', fontSize: 16 },
-    pkgDesc: { color: med.textMuted, fontSize: 12, marginTop: 4, maxWidth: 220 },
-    pkgPoints: { color: '#00C9A7', fontWeight: '700', marginTop: 8, fontSize: 14 },
-    pkgPrice: { color: '#0052D4', fontWeight: '800', fontSize: 18 },
+    pkgDesc: { color: med.textMuted, fontSize: 12, marginTop: 4 },
+    pkgPoints: { color: '#10B981', fontWeight: '700', marginTop: 6, fontSize: 14 },
+    pricePill: { backgroundColor: med.primary, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
+    pkgPrice: { color: '#fff', fontWeight: '800', fontSize: 15 },
     pendingBox: {
-      marginTop: 24,
+      marginTop: 12,
       padding: 18,
-      borderRadius: 14,
+      borderRadius: 16,
       borderWidth: 1,
-      borderColor: 'rgba(0, 201, 167, 0.35)',
-      backgroundColor: 'rgba(0, 201, 167, 0.08)',
+      borderColor: 'rgba(16, 185, 129, 0.35)',
+      backgroundColor: 'rgba(16, 185, 129, 0.08)',
       alignItems: 'center',
     },
     pendingTitle: { color: med.text, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
     pendingHint: { color: med.textMuted, fontSize: 13, lineHeight: 20, textAlign: 'center' },
     retryBtn: { marginTop: 16, paddingVertical: 8 },
     retryBtnText: { color: med.primary, fontWeight: '600', fontSize: 13 },
-    hint: { color: med.textMuted, textAlign: 'center', marginTop: 24, lineHeight: 22 },
+    notice: {
+      flexDirection: 'row',
+      gap: 10,
+      alignItems: 'flex-start',
+      padding: 16,
+      borderRadius: 14,
+      backgroundColor: med.card,
+      borderWidth: 1,
+      borderColor: med.cardBorder,
+    },
+    hint: { flex: 1, color: med.textMuted, lineHeight: 20 },
   });
 
 export default BuyPointsScreen;

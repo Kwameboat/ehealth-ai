@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import HealthFeatureLayout, { EmptyState } from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { fetchPointsTransactions } from '../services/healthApi';
 
@@ -22,7 +22,7 @@ export default function PointsHistoryScreen({ navigation }) {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   return (
-    <HealthFeatureLayout navigation={navigation} title="Points History" subtitle="Usage and top-ups">
+    <HealthFeatureLayout navigation={navigation} title="Points History" subtitle="Points you have used and bought." icon="star-circle-outline">
       <FlatList
         data={transactions}
         keyExtractor={(t) => t.id}
@@ -38,7 +38,7 @@ export default function PointsHistoryScreen({ navigation }) {
             </Text>
           </View>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No transactions yet</Text>}
+        ListEmptyComponent={<EmptyState icon="history" title="No activity yet" text="Points you use or buy will show here." />}
       />
     </HealthFeatureLayout>
   );

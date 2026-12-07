@@ -114,7 +114,14 @@ const EmergencyScreen = ({ navigation }) => {
       setMapsSearchUrl(data.mapsSearchUrl || null);
     } catch (error) {
       console.error('Emergency lookup error:', error);
-      setErrorMsg(error.message || 'Failed to get your location or find hospitals');
+      const raw = String(error?.message || '');
+      setErrorMsg(
+        /denied|permission/i.test(raw)
+          ? 'Location access is turned off. Allow location for this site to see hospitals near you — or open Google Maps instead.'
+          : /timeout|timed out|unavailable/i.test(raw)
+            ? "We couldn't get your location. Check that location (GPS) is on and try again."
+            : raw || "We couldn't get your location or find hospitals."
+      );
       if (error.mapsSearchUrl) setMapsSearchUrl(error.mapsSearchUrl);
     } finally {
       setIsLoading(false);
@@ -307,7 +314,7 @@ const EmergencyScreen = ({ navigation }) => {
             </View>
           ) : errorMsg ? (
             <View style={styles.errorContainer}>
-              <Ionicons name="location-off" size={40} color={theme.colors.textSecondary} />
+              <Ionicons name="navigate-circle-outline" size={44} color={theme.colors.textSecondary} />
               <Text style={styles.errorText}>{errorMsg}</Text>
               <TouchableOpacity
                 style={[styles.retryButton, { backgroundColor: theme.colors.primary }]}
@@ -664,6 +671,8 @@ const createStyles = (theme) => StyleSheet.create({
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 15,
   },
   aiResponseContainer: {
