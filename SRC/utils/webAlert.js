@@ -13,7 +13,7 @@ const DIALOG_ID = 'ehealth-web-alert';
 
 function isDark() {
   try {
-    const mode = window.localStorage.getItem('@theme_mode');
+    const mode = window.localStorage.getItem('@app_theme_preference');
     if (mode === 'dark') return true;
     if (mode === 'light') return false;
   } catch {

@@ -16,17 +16,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AppLogo from '../Components/AppLogo';
 import PasswordInput from '../Components/PasswordInput';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { useAuth } from '../Context/AuthContext';
 import { resetToRoute } from '../utils/navigationHelpers';
 
 const AuthScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute();
   const med = useMedTheme();
   const styles = useMemo(() => createStyles(med), [med.isDarkMode]);
   const { login, register } = useAuth();
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(route?.params?.mode === 'register' ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
