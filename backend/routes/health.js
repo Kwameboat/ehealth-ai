@@ -13,7 +13,7 @@ const {
   GENERIC_DIET_FALLBACK,
   GENERIC_NHIS_FALLBACK,
 } = require('../services/healthAssistant');
-const { findNearbyFacilities } = require('../services/nearbyPlaces');
+const { findNearbyFacilities, geocodePlace } = require('../services/nearbyPlaces');
 const { initializeTransaction } = require('../services/paystack');
 const { analyzeMedicineImage, analyzePrescriptionImage } = require('../services/visionAssist');
 
@@ -268,11 +268,24 @@ router.delete('/health/reminders/:id', (req, res) => {
 
 router.get('/health/facilities/nearby', async (req, res) => {
   try {
-    const lat = parseFloat(req.query.lat);
-    const lon = parseFloat(req.query.lon);
+    let lat = parseFloat(req.query.lat);
+    let lon = parseFloat(req.query.lon);
     const type = String(req.query.type || 'pharmacy');
+    const place = String(req.query.place || '').trim();
+    let origin = null;
+    if (place && (!Number.isFinite(lat) || !Number.isFinite(lon))) {
+      origin = await geocodePlace(place);
+      if (!origin) {
+        return res.status(404).json({
+          error: { message: `We couldn't find "${place}". Try a nearby town or a well-known area name.`, code: 'PLACE_NOT_FOUND' },
+          places: [],
+        });
+      }
+      lat = origin.latitude;
+      lon = origin.longitude;
+    }
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      return res.status(400).json({ error: { message: 'Valid lat and lon required' } });
+      return res.status(400).json({ error: { message: 'Share your location or type your town or area.' } });
     }
     deductPoints(req.userId, 'pwa_facility');
     const result = await findNearbyFacilities({
@@ -282,7 +295,7 @@ router.get('/health/facilities/nearby', async (req, res) => {
       radiusMeters: 15000,
       limit: 8,
     });
-    res.json({ success: true, ...result });
+    res.json({ success: true, ...result, origin: origin ? { label: origin.label, latitude: lat, longitude: lon } : null });
   } catch (e) {
     const handled = handlePointsError(res, e, req.userId, 'pwa_facility');
     if (handled) return handled;

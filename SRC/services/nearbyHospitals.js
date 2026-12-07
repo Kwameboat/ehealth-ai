@@ -1,5 +1,4 @@
-import { Platform } from 'react-native';
-import * as Location from 'expo-location';
+import { getDeviceCoordinates } from './deviceLocation';
 import { getApiAuthHeadersAsync } from './apiAuth';
 import { getApiUrl } from './appConfig';
 
@@ -13,33 +12,7 @@ export const GHANA_EMERGENCY_NUMBERS = [
  * Get device coordinates — works on native and PWA (HTTPS required on web).
  */
 export async function getCurrentCoordinates() {
-  const { status } = await Location.requestForegroundPermissionsAsync();
-  if (status !== 'granted') {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
-      return new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-            }),
-          (err) => reject(new Error(err.message || 'Location permission denied')),
-          { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
-        );
-      });
-    }
-    throw new Error('Location permission is required to find nearby hospitals.');
-  }
-
-  const position = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
-    timeout: 20000,
-  });
-
-  return {
-    latitude: position.coords.latitude,
-    longitude: position.coords.longitude,
-  };
+  return getDeviceCoordinates();
 }
 
 export async function fetchNearbyHospitals(latitude, longitude) {

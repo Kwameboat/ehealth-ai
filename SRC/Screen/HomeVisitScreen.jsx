@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import HealthFeatureLayout from '../Components/HealthFeatureLayout';
+import { getDeviceCoordinates } from '../services/deviceLocation';
 import { useAuth } from '../Context/AuthContext';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { fetchFamilyProfiles } from '../services/healthApi';
@@ -145,12 +146,13 @@ export default function HomeVisitScreen({ navigation, route }) {
     setLocating(true);
     setFormError('');
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') throw new Error('Location permission was not granted. Please type your address instead.');
-      const loc = await Location.getCurrentPositionAsync({});
-      setCoords({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      const here = await getDeviceCoordinates().catch((e) => {
+        throw new Error(e.message.replace(/type your town or area below\.?/i, 'type your address instead.'));
+      });
+      setCoords(here);
       try {
-        const [place] = await Location.reverseGeocodeAsync(loc.coords);
+        if (Platform.OS === 'web') throw new Error('no reverse geocoding on web');
+        const [place] = await Location.reverseGeocodeAsync(here);
         if (place) {
           const guess = [place.district || place.subregion, place.city].filter(Boolean).join(', ');
           if (guess && !area) setArea(guess);

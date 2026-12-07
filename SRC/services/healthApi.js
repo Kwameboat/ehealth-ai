@@ -90,7 +90,12 @@ export async function deleteReminder(id) {
 }
 
 export async function fetchNearbyFacilities(lat, lon, type = 'pharmacy') {
-  return healthRequest(`/api/health/facilities/nearby?lat=${lat}&lon=${lon}&type=${type}`);
+  return healthRequest(`/api/health/facilities/nearby?lat=${lat}&lon=${lon}&type=${encodeURIComponent(type)}`);
+}
+
+/** Search near a typed town / area (e.g. "Madina", "Kumasi Adum"). */
+export async function fetchFacilitiesNearPlace(place, type = 'pharmacy') {
+  return healthRequest(`/api/health/facilities/nearby?place=${encodeURIComponent(place)}&type=${encodeURIComponent(type)}`);
 }
 
 export async function orderMedicineDelivery(medicationName, amountKobo = 4500) {

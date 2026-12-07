@@ -123,6 +123,36 @@ const FACILITY_FILTERS = {
   },
 };
 
+/**
+ * Turn a typed town / area into coordinates (OpenStreetMap Nominatim), Ghana first.
+ * Returns null when nothing matches.
+ */
+const geocodeCache = new Map();
+async function geocodePlace(place) {
+  const q = String(place || '').trim().slice(0, 120);
+  if (!q) return null;
+  const key = q.toLowerCase();
+  if (geocodeCache.has(key)) return geocodeCache.get(key);
+
+  const lookup = async (countryCodes) => {
+    const params = new URLSearchParams({ q, format: 'jsonv2', limit: '1', 'accept-language': 'en' });
+    if (countryCodes) params.set('countrycodes', countryCodes);
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+      headers: { 'User-Agent': 'eHealthAI-facility-finder/1.0', Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error(`Map search error (${res.status})`);
+    const rows = await res.json();
+    const r = rows?.[0];
+    return r ? { latitude: Number(r.lat), longitude: Number(r.lon), label: r.display_name } : null;
+  };
+
+  const hit = (await lookup('gh')) || (await lookup(null));
+  if (geocodeCache.size > 500) geocodeCache.clear();
+  geocodeCache.set(key, hit);
+  return hit;
+}
+
 async function findNearbyFacilities({ latitude, longitude, type = 'pharmacy', radiusMeters = 15000, limit = 8 }) {
   const filter = FACILITY_FILTERS[type] || FACILITY_FILTERS.pharmacy;
   const tagBlock = filter.tags
@@ -171,4 +201,4 @@ async function findNearbyHospitals({ latitude, longitude, radiusMeters = 20000 }
   };
 }
 
-module.exports = { findNearbyHospitals, findNearbyFacilities, haversineKm, formatDistance };
+module.exports = { geocodePlace, findNearbyHospitals, findNearbyFacilities, haversineKm, formatDistance };
