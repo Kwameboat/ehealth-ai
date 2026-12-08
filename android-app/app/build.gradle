@@ -2,50 +2,36 @@ plugins {
     id 'com.android.application'
 }
 
-def twa = new Properties()
-file("${rootDir}/twa.properties").withInputStream { twa.load(it) }
-def hosts = ([twa.hostName] + twa.additionalHosts.split(',').collect { it.trim() }.findAll { it })
-
-// Digital Asset Links statement: lets Chrome open the site full screen (no address bar)
-// once https://<host>/.well-known/assetlinks.json lists this app's signing key.
-def assetStatements = '[' + hosts.collect { h ->
-    "{ \\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": { \\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${h}\\\" } }"
-}.join(',') + ']'
-
-// Extra trusted domains must be a string-array resource; generate it from twa.properties.
-def genRes = file("${buildDir}/generated/twa-res")
-def originsXml = new File(genRes, 'values/twa_origins.xml')
-originsXml.parentFile.mkdirs()
-originsXml.text = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string-array name="additional_trusted_origins">\n' +
-    hosts.drop(1).collect { "        <item>https://${it}</item>\n" }.join('') +
-    '    </string-array>\n</resources>\n'
+// Everything you normally change lives in app.properties.
+def cfg = new Properties()
+file("${rootDir}/app.properties").withInputStream { cfg.load(it) }
+def hosts = ([cfg.hostName] + cfg.additionalHosts.split(',').collect { it.trim() }.findAll { it })
+// The start URL tells the site which app version is installed (app_v), so it can offer app updates.
+def startUrl = "https://${cfg.hostName}${cfg.startPath}${cfg.startPath.contains('?') ? '&' : '?'}app_v=${cfg.versionCode}"
 
 android {
-    sourceSets.main.res.srcDirs += genRes
     namespace 'gh.ehealthai.app'
     compileSdk 36
 
-    // The start URL tells the site which app version is installed (app_v), so it can offer app updates.
-    def startUrl = "https://${twa.hostName}${twa.startPath}${twa.startPath.contains('?') ? '&' : '?'}app_v=${twa.versionCode}"
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
-        applicationId twa.applicationId
+        applicationId cfg.applicationId
         minSdk 23
         targetSdk 36
-        versionCode Integer.parseInt(twa.versionCode)
-        versionName twa.versionName
+        versionCode Integer.parseInt(cfg.versionCode)
+        versionName cfg.versionName
 
-        manifestPlaceholders = [
-            hostName        : twa.hostName,
-            defaultUrl      : startUrl,
-            launcherName    : twa.launcherName,
-        ]
-        resValue 'string', 'appName', twa.appName
-        resValue 'string', 'launcherName', twa.launcherName
-        resValue 'string', 'assetStatements', assetStatements
-        resValue 'color', 'colorPrimary', twa.themeColor
-        resValue 'color', 'backgroundColor', twa.backgroundColor
-        resValue 'color', 'navigationColor', twa.navigationColor
+        buildConfigField 'String', 'START_URL', "\"${startUrl}\""
+        buildConfigField 'String', 'APP_HOSTS', "\"${hosts.join(',')}\""
+        manifestPlaceholders = [hostName: cfg.hostName]
+        resValue 'string', 'appName', cfg.appName
+        resValue 'string', 'launcherName', cfg.launcherName
+        resValue 'color', 'colorPrimary', cfg.themeColor
+        resValue 'color', 'backgroundColor', cfg.backgroundColor
+        resValue 'color', 'navigationColor', cfg.navigationColor
     }
 
     signingConfigs {
@@ -62,7 +48,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
         }
     }
@@ -75,8 +61,4 @@ android {
     lint {
         checkReleaseBuilds false
     }
-}
-
-dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
 }

@@ -32,7 +32,7 @@ BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 mkdir -p "$OUT"
 cp "$APK" "$OUT/ehealth-ai.apk"
 
-prop() { grep -E "^$1=" twa.properties | head -1 | cut -d= -f2-; }
+prop() { grep -E "^$1=" app.properties | head -1 | cut -d= -f2-; }
 CERT_SHA="$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print toupper($NF)}' | sed 's/../&:/g; s/:$//')"
 APK_SHA="$(sha256sum "$OUT/ehealth-ai.apk" | awk '{print $1}')"
 SIZE="$(stat -c %s "$OUT/ehealth-ai.apk")"

@@ -171,8 +171,8 @@ To restore a downloaded copy on your own computer, run this from a checkout of t
 ### Android app
 
 On Android the site first offers a one-tap install (the browser's own). If that can't happen, it
-offers the Android app file instead (`/download/android`, built from `android-app/`). The app opens
-this site full screen, so deploys update it automatically. See `android-app/README.md` to rebuild it
+offers the Android app file instead (`/download/android`, built from `android-app/`). The app shows
+this site full screen in its own built-in browser view (no Chrome), so deploys update it automatically. See `android-app/README.md` to rebuild it
 (for example when you change the domain). For Google Play, set `ANDROID_APP_SHA256` as described there.
 
 Updates: website deploys reach the app automatically (same auto-update as the web app). When a new APK

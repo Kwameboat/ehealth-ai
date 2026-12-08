@@ -61,6 +61,15 @@ function browserOf(ua) {
 export function isAndroidApp() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
   try {
+    // App 1.2+ adds "eHealthAIApp/<version> (vc=<versionCode>)" to its user agent.
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    const m = ua.match(/eHealthAIApp\/[\d.]+ \(vc=(\d+)\)/);
+    if (m) {
+      sessionStorage.setItem('eh_android_app', '1');
+      sessionStorage.setItem('eh_android_app_v', m[1]);
+      localStorage.setItem('@pwa_user_installed', 'true');
+      return true;
+    }
     if (/[?&]source=android-app\b/.test(window.location.search) || /android-app:\/\/gh\.ehealthai\.app/.test(document.referrer || '')) {
       sessionStorage.setItem('eh_android_app', '1');
       localStorage.setItem('@pwa_user_installed', 'true');

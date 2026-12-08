@@ -84,11 +84,18 @@ export default function AndroidAppUpdate() {
       </View>
       {started ? (
         <View style={styles.steps}>
-          {[
-            'Tap “Open” on the download message (or open eHealth-AI in Downloads)',
-            'Tap “Update” (or “Install”). If Play Protect asks, tap “More details” → “Install anyway”',
-            'Open eHealth AI again',
-          ].map((s, i) => (
+          {(typeof window !== 'undefined' && window.EhNative
+            ? [
+                'Wait for the download to finish — the installer opens by itself',
+                'If asked, allow eHealth AI to install apps (“Allow from this source”), then go back',
+                'Tap “Update”. If Play Protect asks, tap “More details” → “Install anyway”',
+              ]
+            : [
+                'Tap “Open” on the download message (or open eHealth-AI in Downloads)',
+                'Tap “Update” (or “Install”). If Play Protect asks, tap “More details” → “Install anyway”',
+                'Open eHealth AI again',
+              ]
+          ).map((s, i) => (
             <Text key={i} style={styles.step}>
               {i + 1}. {s}
             </Text>

@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.EHealth" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.EHealth.Base" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@color/colorPrimary</item>
         <item name="android:navigationBarColor">@color/navigationColor</item>
-    </style>
-    <style name="Theme.EHealth.Launch" parent="Theme.EHealth">
         <item name="android:windowBackground">@color/backgroundColor</item>
         <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:windowNoTitle">true</item>
     </style>
+    <style name="Theme.EHealth" parent="Theme.EHealth.Base" />
 </resources>

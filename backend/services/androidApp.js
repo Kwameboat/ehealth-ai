@@ -1,9 +1,9 @@
 /**
- * The Android app (android-app/, a Trusted Web Activity that opens this site full screen).
+ * The Android app (android-app/: shows this site full screen in its own built-in browser view).
  *  - GET /download/android        → the APK file (fallback when the browser's one-tap install isn't available)
  *  - GET /android-app.json         → version, size and checksum, for the install screen and the in-app
  *                                    update prompt (ANDROID_APP_MIN_VERSION_CODE forces older apps to update)
- *  - GET /.well-known/assetlinks.json → proves this site trusts the app, so Chrome hides the address bar
+ *  - GET /.well-known/assetlinks.json → proves this site trusts the app, so site links open in it
  * android-app/scripts/build-apk.sh writes downloads/ehealth-ai.apk and downloads/android-app.json.
  * Extra signing-key fingerprints (e.g. Google Play App Signing) can be added with ANDROID_APP_SHA256
  * (comma separated).
