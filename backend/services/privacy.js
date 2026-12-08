@@ -388,6 +388,7 @@ ${contact ? `For any privacy question or request, ${contact}.` : ''}</p>
 <h2>What we collect</h2>
 <ul>
 <li>Your account: name, email, phone number and password (stored scrambled, never readable).</li>
+<li>The type of phone and browser you use (for example “Samsung Galaxy A15 · Android 14 · Chrome”), so we can help you install the app and fix problems.</li>
 <li>Health information you give us: symptoms and questions, photos and documents you upload, blood pressure and other readings, medicines and reminders, and family members' profiles you add.</li>
 <li>Bookings: home visits (address and location you give), doctor consultations and medicine deliveries.</li>
 <li>Payments: amount and Paystack reference. We never see or store your card or mobile money PIN.</li>

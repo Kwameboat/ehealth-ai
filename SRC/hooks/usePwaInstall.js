@@ -1,154 +1,164 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import { getDeviceInfo, getDeviceInfoDetailed, isStandalone } from '../utils/deviceInfo';
 
 const PWA_INSTALLED_KEY = '@pwa_user_installed';
 const PWA_DISMISS_KEY = '@pwa_install_dismissed_until';
+// Android: "continue in browser" lasts for this visit only, so the install screen comes back next time.
+const ANDROID_SKIP_KEY = 'eh_install_skip_session';
+// How long to wait for the browser's install offer before showing manual steps.
+const PROMPT_WAIT_MS = 6000;
 
-function isStandaloneMode() {
-  if (typeof window === 'undefined') return false;
-  if (window.matchMedia('(display-mode: standalone)').matches) return true;
-  if (window.navigator.standalone === true) return true;
-  return false;
+function sessionSkip() {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ANDROID_SKIP_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
-function isIosBrowser() {
-  if (typeof navigator === 'undefined') return false;
-  return /iphone|ipad|ipod/i.test(navigator.userAgent);
-}
-
+/**
+ * Install flow for the web app:
+ *  - Android: a full-screen install page with one "Install" button (the browser's own install offer).
+ *    Shown on every visit in the browser until the app is installed.
+ *  - iPhone / iPad: step-by-step "Add to Home Screen" instructions for the browser in use.
+ *  - Computers: an install button where the browser supports it, otherwise short instructions.
+ * In-app browsers (WhatsApp, Facebook, Instagram…) can't install, so they are sent to Chrome / Safari.
+ */
 export function usePwaInstall() {
-  const deferredPromptRef = useRef(null);
-  const [state, setState] = useState({
+  const promptRef = useRef(null);
+  const [state, setState] = useState(() => ({
     isWeb: Platform.OS === 'web',
+    device: Platform.OS === 'web' ? getDeviceInfo() : null,
     isStandalone: false,
     wasInstalled: false,
     canInstall: false,
-    isIos: false,
+    waitedForPrompt: false,
+    declined: false,
+    justInstalled: false,
     visible: false,
-    /** 'install' | 'open-app' */
-    mode: 'install',
-  });
+    /** 'android' (full screen, forced) | 'sheet' (dismissable) | 'open-app' */
+    mode: 'sheet',
+  }));
 
-  const checkDismissed = useCallback(async () => {
-    const dismissUntil = await AsyncStorage.getItem(PWA_DISMISS_KEY);
-    if (!dismissUntil) return false;
-    return Date.now() < Number(dismissUntil);
+  const isDismissed = useCallback(async () => {
+    const until = await AsyncStorage.getItem(PWA_DISMISS_KEY);
+    return !!until && Date.now() < Number(until);
   }, []);
 
-  const hidePrompt = useCallback(async (hours = 24) => {
-    const until = Date.now() + hours * 60 * 60 * 1000;
-    await AsyncStorage.setItem(PWA_DISMISS_KEY, String(until));
+  const dismiss = useCallback(async (hours = 24) => {
+    await AsyncStorage.setItem(PWA_DISMISS_KEY, String(Date.now() + hours * 3600 * 1000));
     setState((s) => ({ ...s, visible: false }));
   }, []);
 
-  const showIfAllowed = useCallback(
-    async (patch) => {
-      if (await checkDismissed()) return;
-      setState((s) => ({ ...s, ...patch, visible: true }));
-    },
-    [checkDismissed]
-  );
+  /** Android: use the web version for this visit only. */
+  const continueInBrowser = useCallback(async () => {
+    if (state.device?.os === 'android') {
+      try {
+        sessionStorage.setItem(ANDROID_SKIP_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+      setState((s) => ({ ...s, visible: false }));
+      return;
+    }
+    await dismiss(12);
+  }, [dismiss, state.device?.os]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+    let cancelled = false;
+    let waitTimer = null;
 
-    const ios = isIosBrowser();
-
-    const bootstrap = async () => {
-      const standalone = isStandaloneMode();
-      const wasInstalled = (await AsyncStorage.getItem(PWA_INSTALLED_KEY)) === 'true';
-
-      if (standalone) {
-        await AsyncStorage.setItem(PWA_INSTALLED_KEY, 'true');
-        setState((s) => ({
-          ...s,
-          isStandalone: true,
-          wasInstalled: true,
-          visible: false,
-          isIos: ios,
-        }));
-        return;
-      }
-
-      if (wasInstalled) {
-        await showIfAllowed({
-          isStandalone: false,
-          wasInstalled: true,
-          mode: 'open-app',
-          isIos: ios,
-        });
-        return;
-      }
-
-      setState((s) => ({ ...s, isIos: ios, wasInstalled: false }));
-
-      if (ios) {
-        setTimeout(() => {
-          showIfAllowed({ mode: 'install', isIos: true });
-        }, 2500);
-      } else {
-        setTimeout(() => {
-          setState((s) => {
-            if (s.canInstall || s.isStandalone || s.wasInstalled) return s;
-            return s;
-          });
-          showIfAllowed({ mode: 'install', isIos: false });
-        }, 3500);
+    const takePrompt = () => {
+      if (window.__ehInstallPrompt) {
+        promptRef.current = window.__ehInstallPrompt;
+        setState((s) => ({ ...s, canInstall: true }));
       }
     };
-
-    bootstrap();
 
     const onBeforeInstall = (event) => {
       event.preventDefault();
-      deferredPromptRef.current = event;
-      showIfAllowed({ canInstall: true, mode: 'install' });
+      window.__ehInstallPrompt = event;
+      takePrompt();
     };
 
-    const onAppInstalled = async () => {
+    const onInstalled = async () => {
       await AsyncStorage.setItem(PWA_INSTALLED_KEY, 'true');
-      deferredPromptRef.current = null;
-      setState((s) => ({
-        ...s,
-        canInstall: false,
-        visible: false,
-        wasInstalled: true,
-      }));
+      promptRef.current = null;
+      window.__ehInstallPrompt = null;
+      setState((s) => ({ ...s, canInstall: false, wasInstalled: true, justInstalled: true }));
     };
+
+    (async () => {
+      const device = await getDeviceInfoDetailed();
+      const standalone = isStandalone();
+      if (cancelled) return;
+      if (standalone) {
+        await AsyncStorage.setItem(PWA_INSTALLED_KEY, 'true');
+        setState((s) => ({ ...s, device, isStandalone: true, wasInstalled: true, visible: false }));
+        return;
+      }
+      const wasInstalled = (await AsyncStorage.getItem(PWA_INSTALLED_KEY)) === 'true';
+      takePrompt();
+      setState((s) => ({ ...s, device, wasInstalled }));
+
+      if (device.os === 'android') {
+        // Android: one-tap install screen on every browser visit until installed.
+        if (sessionSkip()) return;
+        if (wasInstalled) {
+          if (!(await isDismissed())) setState((s) => ({ ...s, mode: 'open-app', visible: true }));
+          return;
+        }
+        setState((s) => ({ ...s, mode: 'android', visible: true }));
+        waitTimer = setTimeout(() => setState((s) => ({ ...s, waitedForPrompt: true })), PROMPT_WAIT_MS);
+        return;
+      }
+
+      if (await isDismissed()) return;
+      if (wasInstalled) {
+        setState((s) => ({ ...s, mode: 'open-app', visible: true }));
+        return;
+      }
+      // iPhone, iPad and computers: a dismissable sheet with the right steps, after a short pause.
+      waitTimer = setTimeout(() => {
+        if (!cancelled) setState((s) => ({ ...s, mode: 'sheet', visible: true, waitedForPrompt: true }));
+      }, device.isAppleMobile ? 2000 : 4000);
+    })();
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    window.addEventListener('appinstalled', onAppInstalled);
-
+    window.addEventListener('eh-install-ready', takePrompt);
+    window.addEventListener('appinstalled', onInstalled);
     return () => {
+      cancelled = true;
+      if (waitTimer) clearTimeout(waitTimer);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-      window.removeEventListener('appinstalled', onAppInstalled);
+      window.removeEventListener('eh-install-ready', takePrompt);
+      window.removeEventListener('appinstalled', onInstalled);
     };
-  }, [showIfAllowed]);
+  }, [isDismissed]);
 
+  /** Shows the browser's own install dialog. Each offer can only be used once. */
   const install = useCallback(async () => {
-    const prompt = deferredPromptRef.current;
+    const prompt = promptRef.current || (typeof window !== 'undefined' ? window.__ehInstallPrompt : null);
     if (!prompt) return false;
-
-    await prompt.prompt();
-    const { outcome } = await prompt.userChoice;
-
-    if (outcome === 'accepted') {
-      await AsyncStorage.setItem(PWA_INSTALLED_KEY, 'true');
-      deferredPromptRef.current = null;
-      setState((s) => ({ ...s, visible: false, canInstall: false, wasInstalled: true }));
-      return true;
+    promptRef.current = null;
+    if (typeof window !== 'undefined') window.__ehInstallPrompt = null;
+    try {
+      await prompt.prompt();
+      const { outcome } = await prompt.userChoice;
+      if (outcome === 'accepted') {
+        await AsyncStorage.setItem(PWA_INSTALLED_KEY, 'true');
+        setState((s) => ({ ...s, canInstall: false, wasInstalled: true, justInstalled: true }));
+        return true;
+      }
+    } catch {
+      /* fall through */
     }
-
+    setState((s) => ({ ...s, canInstall: false, declined: true }));
     return false;
   }, []);
 
-  const continueInBrowser = useCallback(() => hidePrompt(12), [hidePrompt]);
-
-  return {
-    ...state,
-    install,
-    dismiss: hidePrompt,
-    continueInBrowser,
-  };
+  return { ...state, install, dismiss, continueInBrowser };
 }

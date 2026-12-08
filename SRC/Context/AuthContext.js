@@ -104,8 +104,8 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const register = async (email, password, fullName) => {
-    const data = await registerUser({ email, password, fullName });
+  const register = async (email, password, fullName, phone) => {
+    const data = await registerUser({ email, password, fullName, phone });
     await applySession(data.token, data.user);
     setPointsEnabled(true);
     return data.user;

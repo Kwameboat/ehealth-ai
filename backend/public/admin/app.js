@@ -678,6 +678,8 @@ async function selectUser(userId) {
       <h3>${escapeHtml(user.fullName || user.email.split('@')[0])}</h3>
       <p class="muted" style="font-size:0.8rem">ID: ${user.id.slice(0, 12)}…</p>
       <p class="muted" style="font-size:0.8rem">${escapeHtml(user.email)}</p>
+      ${user.phone ? `<p class="muted" style="font-size:0.8rem"><a href="tel:+${escapeHtml(user.phone)}" style="color:inherit">+${escapeHtml(user.phone)}</a></p>` : ''}
+      ${user.lastDevice ? `<p class="muted" style="font-size:0.75rem" title="Phone and browser used at last sign-in">📱 ${escapeHtml(user.lastDevice)}</p>` : ''}
       <div class="detail-tags">
         <span class="tag">${user.pointsBalance} Points</span>
         <span class="tag">${user.isActive ? 'Active' : 'Disabled'}</span>

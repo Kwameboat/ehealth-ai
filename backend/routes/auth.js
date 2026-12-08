@@ -5,6 +5,7 @@ const { signUserToken } = require('../middleware/userAuth');
 const { ensureRouteDatabase } = require('../middleware/requestDb');
 const { creditPoints } = require('../services/points');
 const { getSignupBonus } = require('../services/settings');
+const { normalizePhone, cleanDevice } = require('../services/phone');
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ function sanitizeUser(row) {
     id: row.id,
     email: row.email,
     fullName: row.full_name,
+    phone: row.phone || null,
     pointsBalance: row.points_balance,
     isActive: !!row.is_active,
     createdAt: row.created_at,
@@ -26,15 +28,27 @@ function sanitizeUser(row) {
 
 router.post('/register', (req, res) => {
   try {
-    const { email, password, fullName, consent } = req.body || {};
+    const { email, password, fullName, consent, phone, device } = req.body || {};
     const normalizedEmail = (email || '').trim().toLowerCase();
     if (!normalizedEmail || !password || password.length < 6) {
       return res.status(400).json({ error: { message: 'Email and password (min 6 chars) required' } });
+    }
+    const phoneDigits = normalizePhone(phone);
+    if (!phoneDigits) {
+      return res.status(400).json({
+        error: { message: 'Enter your phone number, e.g. 024 123 4567', field: 'phone' },
+      });
     }
 
     const existing = getDb().prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
     if (existing) {
       return res.status(409).json({ error: { message: 'Email already registered' } });
+    }
+    const phoneTaken = getDb().prepare('SELECT id FROM users WHERE phone = ?').get(phoneDigits);
+    if (phoneTaken) {
+      return res.status(409).json({
+        error: { message: 'This phone number is already linked to an account. Sign in instead.', field: 'phone' },
+      });
     }
 
     const id = uuid();
@@ -44,10 +58,10 @@ router.post('/register', (req, res) => {
 
     getDb()
       .prepare(
-        `INSERT INTO users (id, email, password_hash, full_name, points_balance, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+        `INSERT INTO users (id, email, password_hash, full_name, phone, signup_device, last_device, points_balance, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
       )
-      .run(id, normalizedEmail, hash, fullName || null, 0, ts, ts);
+      .run(id, normalizedEmail, hash, fullName || null, phoneDigits, cleanDevice(device), cleanDevice(device), 0, ts, ts);
 
     if (bonus > 0) {
       creditPoints(id, bonus, 'signup_bonus', `Welcome bonus: ${bonus} points`);
@@ -68,7 +82,7 @@ router.post('/register', (req, res) => {
 
 router.post('/login', (req, res) => {
   try {
-    const { email, password } = req.body || {};
+    const { email, password, device } = req.body || {};
     const normalizedEmail = (email || '').trim().toLowerCase();
     const user = getDb().prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
 
@@ -79,6 +93,9 @@ router.post('/login', (req, res) => {
       return res.status(403).json({ error: { message: 'Account is disabled. Contact support.' } });
     }
 
+    if (cleanDevice(device)) {
+      getDb().prepare('UPDATE users SET last_device = ? WHERE id = ?').run(cleanDevice(device), user.id);
+    }
     const token = signUserToken(user);
     res.json({ token, user: sanitizeUser(user) });
   } catch (e) {

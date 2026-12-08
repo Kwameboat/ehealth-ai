@@ -441,6 +441,13 @@ function migrateWhatsAppColumns(database) {
   } catch {
     /* column exists */
   }
+  for (const col of ['signup_device', 'last_device']) {
+    try {
+      database.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`);
+    } catch {
+      /* column exists */
+    }
+  }
   try {
     database.exec(
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL AND phone != ''`

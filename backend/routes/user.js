@@ -83,9 +83,9 @@ router.patch('/me', requireUserAuth, (req, res) => {
     }
 
     if (phone !== undefined) {
-      const digits = String(phone || '').replace(/\D/g, '');
-      if (digits && digits.length < 9) {
-        return res.status(400).json({ error: { message: 'Enter a valid phone number with country code' } });
+      const digits = String(phone || '').trim() ? require('../services/phone').normalizePhone(phone) : null;
+      if (String(phone || '').trim() && !digits) {
+        return res.status(400).json({ error: { message: 'Enter a valid phone number, e.g. 024 123 4567' } });
       }
       if (digits) {
         const taken = db.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(digits, req.userId);

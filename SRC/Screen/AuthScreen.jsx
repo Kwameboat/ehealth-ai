@@ -32,6 +32,7 @@ const AuthScreen = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +44,11 @@ const AuthScreen = () => {
       if (mode === 'login') {
         signedIn = await login(email.trim(), password);
       } else {
-        signedIn = await register(email.trim(), password, fullName.trim() || undefined);
+        const digits = phone.replace(/\D/g, '');
+        if (digits.length < 9) {
+          throw new Error('Enter your phone number, e.g. 024 123 4567');
+        }
+        signedIn = await register(email.trim(), password, fullName.trim() || undefined, phone.trim());
       }
       // New patients see the privacy notice first (the app shows it in place of the screens).
       if (signedIn?.consentRequired && signedIn?.role !== 'provider') return;
@@ -71,14 +76,37 @@ const AuthScreen = () => {
           </Text>
 
           {mode === 'register' && (
-            <TextInput
-              style={styles.input}
-              placeholder="Full name"
-              placeholderTextColor={med.textMuted}
-              value={fullName}
-              onChangeText={setFullName}
-              autoCapitalize="words"
-            />
+            <>
+              <TextInput
+                style={styles.input}
+                placeholder="Full name"
+                placeholderTextColor={med.textMuted}
+                value={fullName}
+                onChangeText={setFullName}
+                autoCapitalize="words"
+                autoComplete="name"
+                textContentType="name"
+              />
+              <View style={styles.phoneRow}>
+                <View style={styles.phonePrefix}>
+                  <Text style={styles.phoneFlag}>🇬🇭</Text>
+                  <Text style={styles.phonePrefixText}>+233</Text>
+                </View>
+                <TextInput
+                  style={[styles.input, styles.phoneInput]}
+                  placeholder="Phone number, e.g. 024 123 4567"
+                  placeholderTextColor={med.textMuted}
+                  value={phone}
+                  onChangeText={(t) => setPhone(t.replace(/[^\d+\s-]/g, ''))}
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  maxLength={18}
+                  accessibilityLabel="Phone number"
+                />
+              </View>
+              <Text style={styles.fieldHint}>For visit and delivery updates, and to reach you about your care. Numbers from other countries: start with +.</Text>
+            </>
           )}
           <TextInput
             style={styles.input}
@@ -169,6 +197,22 @@ const createStyles = (med) => StyleSheet.create({
     fontSize: 16,
   },
   error: { color: '#f87171', marginBottom: 12 },
+  phoneRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, width: '100%' },
+  phonePrefix: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: med.cardBorder,
+    backgroundColor: med.inputBg,
+    marginBottom: 12,
+  },
+  phoneFlag: { fontSize: 18 },
+  phonePrefixText: { color: med.text, fontSize: 16, fontWeight: '600' },
+  phoneInput: { flex: 1, minWidth: 0, width: '100%' },
+  fieldHint: { color: med.textMuted, fontSize: 12, lineHeight: 17, marginTop: -6, marginBottom: 12, paddingHorizontal: 4 },
   primaryBtn: {
     backgroundColor: med.primary,
     borderRadius: 12,

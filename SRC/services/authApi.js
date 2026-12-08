@@ -1,5 +1,6 @@
 import { getApiAuthHeaders, getApiAuthHeadersAsync } from './apiAuth';
 import { getApiUrl, getAppApiSecret } from './appConfig';
+import { deviceLabel } from '../utils/deviceInfo';
 
 function getApiBase() {
   return getApiUrl();
@@ -47,17 +48,27 @@ async function request(path, options = {}) {
   return data;
 }
 
-export async function registerUser({ email, password, fullName }) {
+async function safeDeviceLabel() {
+  try {
+    return await deviceLabel();
+  } catch {
+    return undefined;
+  }
+}
+
+export async function registerUser({ email, password, fullName, phone }) {
+  const device = await safeDeviceLabel();
   return request('/api/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ email, password, fullName }),
+    body: JSON.stringify({ email, password, fullName, phone, device }),
   });
 }
 
 export async function loginUser({ email, password }) {
+  const device = await safeDeviceLabel();
   return request('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, device }),
   });
 }
 

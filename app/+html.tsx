@@ -56,6 +56,17 @@ const iconFontFaces = `
 `;
 
 const swRegister = `
+/* Keep the browser's install offer (Android/desktop Chrome, Edge, Samsung Internet) even if it
+   arrives before the app has loaded; the install screen picks it up from here. */
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window.__ehInstallPrompt = e;
+  try { window.dispatchEvent(new Event('eh-install-ready')); } catch (err) {}
+});
+window.addEventListener('appinstalled', function () {
+  window.__ehInstallPrompt = null;
+  try { localStorage.setItem('@pwa_user_installed', 'true'); } catch (err) {}
+});
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function (err) {
