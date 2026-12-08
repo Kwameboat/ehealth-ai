@@ -98,6 +98,14 @@ function adminProfile(row) {
   };
 }
 
+/**
+ * Changes only an owner may make, whatever module access a team member has.
+ * [method, path pattern, message]
+ */
+const OWNER_ONLY = [
+  ['POST', /^\/users\/[^/]+\/points$/, 'Only an owner can add or remove a patient\'s points.'],
+];
+
 /** Requests every signed-in admin may make (their own account). */
 const SELF_PATHS = new Set(['/session', '/password', '/logout']);
 
@@ -159,6 +167,9 @@ function enforceAdminAccess(req, res, next) {
   }
   if (admin.role === 'owner') return next();
 
+  const ownerOnly = OWNER_ONLY.find(([method, re]) => method === req.method && re.test(path));
+  if (ownerOnly) return deny(res, ownerOnly[2]);
+
   const level = req.method === 'GET' || req.method === 'HEAD' ? 'view' : 'manage';
 
   if (path === '/settings') {
@@ -194,6 +205,7 @@ function requireModule(module) {
 }
 
 module.exports = {
+  OWNER_ONLY,
   MODULES,
   MODULE_KEYS,
   LEVELS,

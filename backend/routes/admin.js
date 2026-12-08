@@ -391,17 +391,47 @@ router.patch('/users/:id', (req, res) => {
   });
 });
 
+/** Largest single credit or deduction an owner can make (keeps a typo like 50000 from slipping through). */
+const MAX_POINTS_ADJUSTMENT = Number(process.env.ADMIN_MAX_POINTS_ADJUSTMENT) || 10000;
+
+/**
+ * Add credit (points) to one patient, or take some away. Owners only: see
+ * OWNER_ONLY in services/adminAccess.js. Recorded in the patient's points
+ * history and in the activity log, and the patient gets a notification.
+ */
 router.post('/users/:id/points', (req, res) => {
   try {
     const { amount, note } = req.body || {};
-    const delta = parseInt(amount, 10);
-    if (!delta || Number.isNaN(delta)) {
-      return res.status(400).json({ error: { message: 'amount required (positive or negative integer)' } });
+    const delta = Number(amount);
+    if (!Number.isInteger(delta) || delta === 0) {
+      return res.status(400).json({ error: { message: 'Enter a whole number of points, e.g. 50 to add or -20 to remove.' } });
     }
-    const result = adminAdjustPoints(req.params.id, delta, note, req.adminId);
+    if (Math.abs(delta) > MAX_POINTS_ADJUSTMENT) {
+      return res.status(400).json({ error: { message: `You can add or remove at most ${MAX_POINTS_ADJUSTMENT} points at a time.` } });
+    }
+    const reason = String(note || '').trim().slice(0, 200);
+    if (reason.length < 3) {
+      return res.status(400).json({ error: { message: 'Give a short reason (e.g. "Refund for failed payment"). It is saved with the points history.' } });
+    }
+    const user = getDb().prepare('SELECT id, is_active FROM users WHERE id = ?').get(req.params.id);
+    if (!user) return res.status(404).json({ error: { message: 'Patient not found' } });
+
+    const result = adminAdjustPoints(req.params.id, delta, reason, req.adminId);
+    if (delta > 0) {
+      try {
+        require('../services/notifications').notifyUser(req.params.id, {
+          kind: 'points',
+          title: `${delta} points added to your account`,
+          body: `From the eHealth AI team: ${reason}. Your balance is now ${result.balance} points.`,
+          screen: 'PointsHistory',
+        });
+      } catch (err) {
+        console.warn('[admin] points notification failed:', err.message);
+      }
+    }
     res.json({
       balance: result.balance,
-      message: delta > 0 ? `Added ${delta} points` : `Deducted ${Math.abs(delta)} points`,
+      message: delta > 0 ? `Added ${delta} points` : `Removed ${Math.abs(delta)} points`,
     });
   } catch (e) {
     res.status(e.status || 500).json({ error: { message: e.message } });

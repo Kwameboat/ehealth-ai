@@ -1069,3 +1069,8 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 .sidebar-nav::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 6px; }
 .sidebar-nav::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
 .sidebar-footer { padding-top: 12px; border-top: 1px solid var(--border); margin-top: 8px; }
+
+/* Add credit (owners only) */
+.credit-box { display: flex; flex-direction: column; gap: 4px; }
+.credit-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.credit-quick .btn { min-width: 52px; }

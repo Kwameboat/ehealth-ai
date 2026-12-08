@@ -688,15 +688,15 @@ async function selectUser(userId) {
     </div>
     ${user.pointsBalance < 20 ? `
     <div class="alert-card">
-      <p><strong>Low point balance.</strong> User may be blocked from AI features. Consider adding credits.</p>
-      <div class="alert-actions">
-        <button type="button" class="btn-review red" id="quick-credit">Add Points</button>
-      </div>
+      <p><strong>Low point balance.</strong> User may be blocked from AI features.${isOwner() ? ' Consider adding credit.' : ' An owner can add credit.'}</p>
+      ${isOwner() ? `<div class="alert-actions">
+        <button type="button" class="btn-review red" id="quick-credit">Add credit</button>
+      </div>` : ''}
     </div>` : ''}
     <p class="muted" style="font-size:0.78rem;margin-bottom:8px">Recent activity</p>
     <p style="font-size:0.85rem">${lastTx ? `${lastTx.type}: ${lastTx.amount > 0 ? '+' : ''}${lastTx.amount} pts` : 'No transactions yet'}</p>
     <div class="detail-actions">
-      <button type="button" class="btn-action-primary" id="manage-user-btn">Manage Points & Account</button>
+      ${isOwner() || canAccess('users', 'manage') ? `<button type="button" class="btn-action-primary" id="manage-user-btn">${isOwner() ? 'Add credit &amp; manage account' : 'Manage account'}</button>` : ''}
       <button type="button" class="btn-action-outline" id="view-tx-btn">View Transactions</button>
     </div>
     ${privacyDetailHtml(user)}`;
@@ -707,7 +707,8 @@ async function selectUser(userId) {
     panel.innerHTML = 'Select a patient to view profile';
     document.querySelectorAll('#users-tbody tr').forEach((r) => r.classList.remove('selected'));
   };
-  document.getElementById('manage-user-btn').onclick = () => openUserModal(userId);
+  const manageBtn = document.getElementById('manage-user-btn');
+  if (manageBtn) manageBtn.onclick = () => openUserModal(userId);
   document.getElementById('quick-credit')?.addEventListener('click', () => openUserModal(userId));
   document.getElementById('view-tx-btn').onclick = () => showPage('analytics');
   bindPrivacyDetail(user);
@@ -797,31 +798,90 @@ function bindPrivacyDetail(user) {
 
 async function openUserModal(userId) {
   const { user } = await api(`/users/${userId}`);
+  const owner = isOwner();
+  const canManage = canAccess('users', 'manage');
+  const pointsHtml = owner
+    ? `
+    <div class="credit-box">
+      <p>Balance: <strong id="adj-bal">${user.pointsBalance}</strong> points</p>
+      <div class="form-row">
+        <label for="adj-amount">Add credit (points)</label>
+        <div class="credit-quick">
+          ${[10, 20, 50, 100, 200].map((n) => `<button type="button" class="btn btn-ghost btn-sm" data-credit="${n}">+${n}</button>`).join('')}
+        </div>
+        <input type="number" id="adj-amount" placeholder="e.g. 50 to add, or -20 to remove" step="1" />
+      </div>
+      <div class="form-row"><label for="adj-note">Reason <span class="muted">(required, saved in their history)</span></label><input type="text" id="adj-note" maxlength="200" placeholder="e.g. Refund for a failed MoMo payment" /></div>
+      <p class="muted" id="adj-preview" style="font-size:0.82rem;min-height:1.2em"></p>
+      <p class="muted" style="font-size:0.78rem">The patient gets a notification when you add points. Only owners can add or remove points.</p>
+    </div>`
+    : `<p>Balance: <strong>${user.pointsBalance}</strong> points</p>
+       <p class="muted" style="font-size:0.82rem">🔒 Only an owner can add or remove points. Ask an owner if this patient needs credit.</p>`;
   openModal(
-    `Manage: ${user.email}`,
-    `
-    <p>Balance: <strong>${user.pointsBalance}</strong> points</p>
-    <div class="form-row">
-      <label>Adjust points (+ add, − deduct)</label>
-      <input type="number" id="adj-amount" placeholder="e.g. 50 or -20" />
-    </div>
-    <div class="form-row"><label>Note</label><input type="text" id="adj-note" placeholder="Reason" /></div>
-    <div class="form-row toggle">
+    owner ? `Add credit: ${user.fullName || user.email}` : `Manage: ${user.fullName || user.email}`,
+    `${pointsHtml}
+    ${canManage ? `<div class="form-row toggle">
       <input type="checkbox" id="adj-active" ${user.isActive ? 'checked' : ''} />
       <label for="adj-active">Account active</label>
-    </div>`,
+    </div>` : ''}
+    <p class="error-msg hidden" id="adj-err"></p>`,
     async () => {
-      const amount = parseInt(document.getElementById('adj-amount').value, 10);
-      const note = document.getElementById('adj-note').value;
-      const isActive = document.getElementById('adj-active').checked;
-      if (!Number.isNaN(amount) && amount !== 0) {
-        await api(`/users/${userId}/points`, { method: 'POST', body: JSON.stringify({ amount, note }) });
+      const err = document.getElementById('adj-err');
+      const showErr = (m) => {
+        err.textContent = m;
+        err.classList.remove('hidden');
+      };
+      err.classList.add('hidden');
+      const btn = document.getElementById('modal-confirm');
+      try {
+        btn.disabled = true;
+        if (owner) {
+          const raw = document.getElementById('adj-amount').value.trim();
+          const amount = Number(raw);
+          const note = document.getElementById('adj-note').value.trim();
+          if (raw !== '' && amount !== 0) {
+            if (!Number.isInteger(amount)) return showErr('Enter a whole number of points.');
+            if (note.length < 3) return showErr('Give a short reason for this change.');
+            await api(`/users/${userId}/points`, { method: 'POST', body: JSON.stringify({ amount, note }) });
+          }
+        }
+        const active = document.getElementById('adj-active');
+        if (active && active.checked !== !!user.isActive) {
+          await api(`/users/${userId}`, { method: 'PATCH', body: JSON.stringify({ isActive: active.checked }) });
+        }
+        closeModal();
+        await loadUsers();
+        if (selectedUserId === userId) selectUser(userId);
+      } catch (e) {
+        showErr(e.message || 'Could not save');
+      } finally {
+        btn.disabled = false;
       }
-      await api(`/users/${userId}`, { method: 'PATCH', body: JSON.stringify({ isActive }) });
-      closeModal();
-      loadUsers();
-    }
+    },
+    'Save'
   );
+  if (owner) {
+    const amountEl = document.getElementById('adj-amount');
+    const preview = () => {
+      const n = Number(amountEl.value);
+      const el = document.getElementById('adj-preview');
+      if (!amountEl.value.trim() || !n || !Number.isInteger(n)) {
+        el.textContent = '';
+        return;
+      }
+      const after = user.pointsBalance + n;
+      el.textContent = n > 0 ? `New balance: ${after} points (+${n})` : after < 0 ? `They only have ${user.pointsBalance} points.` : `New balance: ${after} points (${n})`;
+    };
+    amountEl.addEventListener('input', preview);
+    document.querySelectorAll('[data-credit]').forEach((b) =>
+      b.addEventListener('click', () => {
+        amountEl.value = String((Number(amountEl.value) > 0 ? Number(amountEl.value) : 0) + Number(b.dataset.credit));
+        preview();
+        document.getElementById('adj-note').focus();
+      })
+    );
+    amountEl.focus();
+  }
 }
 
 const CATEGORY_ICONS = {
