@@ -168,6 +168,13 @@ To restore a downloaded copy on your own computer, run this from a checkout of t
 - Registering with the Data Protection Commission (dataprotection.org.gh) is your organisation's job;
   the app can't do it for you. Have a lawyer review the privacy notice and Terms of Use (`backend/services/terms.js`), especially the refund and responsibility sections. This guide isn't legal advice.
 
+### Android app
+
+On Android the site first offers a one-tap install (the browser's own). If that can't happen, it
+offers the Android app file instead (`/download/android`, built from `android-app/`). The app opens
+this site full screen, so deploys update it automatically. See `android-app/README.md` to rebuild it
+(for example when you change the domain). For Google Play, set `ANDROID_APP_SHA256` as described there.
+
 ### Notes
 
 - Run **one** instance. SQLite is file-based, so don't scale the service to more than one replica.

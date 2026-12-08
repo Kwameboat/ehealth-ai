@@ -37,6 +37,8 @@ export function usePwaInstall() {
     waitedForPrompt: false,
     declined: false,
     justInstalled: false,
+    /** The Android app (APK) offered when the one-tap install isn't possible. */
+    apk: null,
     visible: false,
     /** 'android' (full screen, forced) | 'sheet' (dismissable) | 'open-app' */
     mode: 'sheet',
@@ -105,6 +107,12 @@ export function usePwaInstall() {
       setState((s) => ({ ...s, device, wasInstalled }));
 
       if (device.os === 'android') {
+        fetch('/android-app.json', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((apk) => {
+            if (!cancelled && apk?.available) setState((s) => ({ ...s, apk: { ...apk, url: apk.url || '/download/android' } }));
+          })
+          .catch(() => {});
         // Android: one-tap install screen on every browser visit until installed.
         if (sessionSkip()) return;
         if (wasInstalled) {

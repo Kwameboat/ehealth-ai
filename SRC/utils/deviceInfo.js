@@ -57,8 +57,23 @@ function browserOf(ua) {
   return { key: 'other', name: 'your browser' };
 }
 
+/** Running inside the eHealth AI Android app (android-app/, opens ?source=android-app)? */
+export function isAndroidApp() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  try {
+    if (/[?&]source=android-app\b/.test(window.location.search) || /android-app:\/\/gh\.ehealthai\.app/.test(document.referrer || '')) {
+      sessionStorage.setItem('eh_android_app', '1');
+      localStorage.setItem('@pwa_user_installed', 'true');
+    }
+    return sessionStorage.getItem('eh_android_app') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function isStandalone() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  if (isAndroidApp()) return true;
   try {
     if (window.matchMedia('(display-mode: standalone)').matches) return true;
     if (window.matchMedia('(display-mode: fullscreen)').matches) return true;
@@ -173,6 +188,6 @@ export async function deviceLabel() {
   if (cachedLabel) return cachedLabel;
   if (Platform.OS !== 'web') return `${Platform.OS} app`;
   const info = await getDeviceInfoDetailed();
-  cachedLabel = `${info.label}${info.standalone ? ' · installed app' : ''}`;
+  cachedLabel = `${info.label}${isAndroidApp() ? ' · Android app' : info.standalone ? ' · installed app' : ''}`;
   return cachedLabel;
 }

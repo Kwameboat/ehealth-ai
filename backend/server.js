@@ -314,6 +314,9 @@ function readAppVersion() {
   return appVersionCache.body;
 }
 
+// Android app download + Digital Asset Links (services/androidApp.js).
+require('./services/androidApp').mount(app);
+
 app.get('/terms', (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-cache');

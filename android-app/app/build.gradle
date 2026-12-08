@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+}
+
+def twa = new Properties()
+file("${rootDir}/twa.properties").withInputStream { twa.load(it) }
+def hosts = ([twa.hostName] + twa.additionalHosts.split(',').collect { it.trim() }.findAll { it })
+
+// Digital Asset Links statement: lets Chrome open the site full screen (no address bar)
+// once https://<host>/.well-known/assetlinks.json lists this app's signing key.
+def assetStatements = '[' + hosts.collect { h ->
+    "{ \\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": { \\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${h}\\\" } }"
+}.join(',') + ']'
+
+// Extra trusted domains must be a string-array resource; generate it from twa.properties.
+def genRes = file("${buildDir}/generated/twa-res")
+def originsXml = new File(genRes, 'values/twa_origins.xml')
+originsXml.parentFile.mkdirs()
+originsXml.text = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string-array name="additional_trusted_origins">\n' +
+    hosts.drop(1).collect { "        <item>https://${it}</item>\n" }.join('') +
+    '    </string-array>\n</resources>\n'
+
+android {
+    sourceSets.main.res.srcDirs += genRes
+    namespace 'gh.ehealthai.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId twa.applicationId
+        minSdk 23
+        targetSdk 36
+        versionCode Integer.parseInt(twa.versionCode)
+        versionName twa.versionName
+
+        manifestPlaceholders = [
+            hostName        : twa.hostName,
+            defaultUrl      : "https://${twa.hostName}${twa.startPath}",
+            launcherName    : twa.launcherName,
+        ]
+        resValue 'string', 'appName', twa.appName
+        resValue 'string', 'launcherName', twa.launcherName
+        resValue 'string', 'assetStatements', assetStatements
+        resValue 'color', 'colorPrimary', twa.themeColor
+        resValue 'color', 'backgroundColor', twa.backgroundColor
+        resValue 'color', 'navigationColor', twa.navigationColor
+    }
+
+    signingConfigs {
+        release {
+            // Kept outside the repository. See android-app/README.md.
+            storeFile file(System.getenv('EHEALTH_KEYSTORE') ?: "${rootDir}/keys/ehealth-ai-release.jks")
+            storePassword System.getenv('EHEALTH_KEYSTORE_PASSWORD') ?: ''
+            keyAlias System.getenv('EHEALTH_KEY_ALIAS') ?: 'ehealth-ai'
+            keyPassword System.getenv('EHEALTH_KEY_PASSWORD') ?: System.getenv('EHEALTH_KEYSTORE_PASSWORD') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
+}

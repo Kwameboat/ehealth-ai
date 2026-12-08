@@ -71,6 +71,7 @@ export default function PwaInstallPrompt() {
   const pwa = usePwaInstall();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [apkStarted, setApkStarted] = useState(false);
 
   if (!pwa.isWeb || !pwa.visible || Platform.OS !== 'web' || !pwa.device) return null;
   const d = pwa.device;
@@ -115,6 +116,45 @@ export default function PwaInstallPrompt() {
     }
   };
 
+  const apkSize = !pwa.apk?.size
+    ? ''
+    : pwa.apk.size < 1024 * 1024
+      ? `${Math.round(pwa.apk.size / 1024)} KB`
+      : `${(pwa.apk.size / 1024 / 1024).toFixed(1)} MB`;
+  const apkOption = (variant) => (
+    <>
+      {variant === 'primary' ? (
+        <a href={pwa.apk.url} download onClick={() => setApkStarted(true)} style={{ textDecoration: 'none' }}>
+          <View style={styles.primaryBtn}>
+            <Ionicons name="logo-android" size={22} color="#fff" />
+            <Text style={styles.primaryBtnText}>Download the Android app</Text>
+          </View>
+        </a>
+      ) : (
+        <a href={pwa.apk.url} download onClick={() => setApkStarted(true)} style={{ textDecoration: 'none' }}>
+          <View style={styles.outlineBtn}>
+            <Ionicons name="logo-android" size={18} color={med.primary} />
+            <Text style={styles.outlineBtnText}>Or download the Android app</Text>
+          </View>
+        </a>
+      )}
+      <Text style={styles.small}>
+        eHealth AI {pwa.apk.versionName ? `v${pwa.apk.versionName}` : ''}{apkSize ? ` · ${apkSize}` : ''} · free, from this website
+      </Text>
+      {apkStarted || variant === 'primary' ? (
+        <View style={[styles.apkBox, apkStarted && styles.apkBoxOn]}>
+          <Text style={styles.apkBoxTitle}>{apkStarted ? 'Downloading… then:' : 'After it downloads:'}</Text>
+          {steps([
+            'Tap “Open” on the download message (or find eHealth-AI.apk in Downloads / Files)',
+            'If asked, tap “Settings”, turn on “Allow from this source”, then go back',
+            'Tap “Install”. If Play Protect warns that it doesn’t know the app, tap “More details” → “Install anyway”',
+            'Open eHealth AI from your home screen',
+          ])}
+        </View>
+      ) : null}
+    </>
+  );
+
   // ---------- Android: full-screen, one-tap install ----------
   if (pwa.mode === 'android') {
     let body;
@@ -146,7 +186,7 @@ export default function PwaInstallPrompt() {
             <Text style={styles.primaryBtnText}>Open in Chrome</Text>
           </TouchableOpacity>
           <Text style={styles.small}>If nothing happens: tap ⋮ at the top right, then “Open in Chrome” or “Open in browser”.</Text>
-          {copyButton}
+          {pwa.apk ? apkOption('outline') : copyButton}
           <TouchableOpacity style={styles.linkBtn} onPress={pwa.continueInBrowser}>
             <Text style={styles.linkBtnText}>Continue here without installing</Text>
           </TouchableOpacity>
@@ -186,6 +226,30 @@ export default function PwaInstallPrompt() {
             <ActivityIndicator color="#fff" />
             <Text style={styles.primaryBtnText}>Preparing install</Text>
           </View>
+        </>
+      );
+    } else if (pwa.apk) {
+      // The one-tap install didn't happen (browser can't, or it was cancelled): offer the Android app file.
+      const list = ANDROID_STEPS[d.browser];
+      body = (
+        <>
+          <Text style={styles.titleBig}>Get the eHealth AI app</Text>
+          <Text style={styles.bodyCenter}>
+            {pwa.declined
+              ? 'No problem — you can install the eHealth AI app for Android instead.'
+              : `${d.browserName} couldn’t install the app directly. Download the eHealth AI app for Android instead:`}
+          </Text>
+          {apkOption('primary')}
+          {list ? (
+            <>
+              <Text style={[styles.small, { marginTop: 6 }]}>Or add it from the {d.browserName} menu:</Text>
+              {steps(list)}
+            </>
+          ) : null}
+          <Text style={styles.small}>Already installed? Open eHealth AI from your home screen or apps list.</Text>
+          <TouchableOpacity style={styles.linkBtn} onPress={pwa.continueInBrowser}>
+            <Text style={styles.linkBtnText}>Continue in the browser this time</Text>
+          </TouchableOpacity>
         </>
       );
     } else {
@@ -462,6 +526,9 @@ const createStyles = (med) =>
     outlineBtnText: { color: med.primary, fontSize: 15, fontWeight: '700' },
     linkBtn: { paddingVertical: 12, alignItems: 'center' },
     linkBtnText: { color: med.textMuted, fontSize: 14.5, fontWeight: '500', textDecorationLine: 'underline' },
+    apkBox: { borderRadius: 14, padding: 12, marginBottom: 8, backgroundColor: med.card, borderWidth: 1, borderColor: med.cardBorder },
+    apkBoxOn: { borderColor: med.primary },
+    apkBoxTitle: { color: med.text, fontWeight: '700', fontSize: 14, marginBottom: 8 },
     emergency: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 6, paddingVertical: 8, outlineStyle: 'none' },
     emergencyText: { color: '#ef4444', fontSize: 12.5, fontWeight: '600' },
   });
