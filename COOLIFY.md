@@ -156,8 +156,9 @@ To restore a downloaded copy on your own computer, run this from a checkout of t
 
 ### Privacy and Ghana's Data Protection Act
 
-- Patients must agree to a plain-language privacy notice before using the AI health features. The
-  notice is at `/privacy`, and a changed notice asks them again. Emergency help never needs consent.
+- Patients must agree to a plain-language privacy notice and the Terms of Use before using the AI
+  health features. They are at `/privacy` and `/terms`. A changed notice asks them again, and each
+  agreement records which versions were accepted. Emergency help never needs consent.
 - Patients can download their data and delete their account in **Account → Privacy & data**. Admins
   can do the same from **Patient Records**.
 - Each request is recorded under **Admin → Privacy & Consent** with a reference code, not the
@@ -165,7 +166,7 @@ To restore a downloaded copy on your own computer, run this from a checkout of t
 - Fill in the organisation name, privacy contact and **Data Protection Commission registration
   number** on that page. Patients see them in the notice.
 - Registering with the Data Protection Commission (dataprotection.org.gh) is your organisation's job;
-  the app can't do it for you. Have a lawyer review the notice wording. This guide isn't legal advice.
+  the app can't do it for you. Have a lawyer review the privacy notice and Terms of Use (`backend/services/terms.js`), especially the refund and responsibility sections. This guide isn't legal advice.
 
 ### Notes
 

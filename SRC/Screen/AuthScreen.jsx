@@ -18,7 +18,7 @@ import PasswordInput from '../Components/PasswordInput';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMedTheme } from '../hooks/useMedTheme';
-import { openPrivacyNotice } from './PrivacyConsentScreen';
+import { openPrivacyNotice, openTerms } from './PrivacyConsentScreen';
 import { useAuth } from '../Context/AuthContext';
 import { resetToRoute } from '../utils/navigationHelpers';
 
@@ -122,9 +122,13 @@ const AuthScreen = () => {
             </View>
           ) : (
             <Text style={[styles.switch, { fontSize: 12.5, opacity: 0.8, marginTop: 4 }]}>
-              Your health information stays private. After you sign up we'll show you how it is used —{' '}
+              Your health information stays private. After you sign up we'll ask you to agree to our{' '}
               <Text onPress={openPrivacyNotice} style={{ textDecorationLine: 'underline' }} accessibilityRole="link">
                 privacy notice
+              </Text>{' '}
+              and{' '}
+              <Text onPress={openTerms} style={{ textDecorationLine: 'underline' }} accessibilityRole="link">
+                Terms of Use
               </Text>
               .
             </Text>

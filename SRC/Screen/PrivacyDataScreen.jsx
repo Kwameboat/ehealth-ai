@@ -20,7 +20,7 @@ import { useAuth } from '../Context/AuthContext';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { exportMyData, fetchPrivacy, saveConsent } from '../services/authApi';
 import { resetToRoute } from '../utils/navigationHelpers';
-import { openPrivacyNotice } from './PrivacyConsentScreen';
+import { openPrivacyNotice, openTerms } from './PrivacyConsentScreen';
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -171,6 +171,9 @@ export default function PrivacyDataScreen() {
                   </Text>
                   <TouchableOpacity onPress={openPrivacyNotice} accessibilityRole="link">
                     <Text style={styles.link}>Read the privacy notice</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={openTerms} accessibilityRole="link">
+                    <Text style={[styles.link, { marginTop: 6 }]}>Read the Terms of Use</Text>
                   </TouchableOpacity>
                 </View>
               </View>

@@ -14,6 +14,9 @@ const { getSetting } = require('./settings');
 const POLICY_VERSION = '2026-12-08';
 
 /** Optional choices a patient can switch on or off at any time. */
+// Terms of Use version (services/terms.js). Accepted together with the privacy notice.
+const TERMS_VERSION = '2026-12-08';
+
 const OPTIONAL_CONSENTS = [
   {
     key: 'health_tips',
@@ -70,6 +73,11 @@ function ensurePrivacyTables(database = getDb()) {
       /* exists */
     }
   }
+  try {
+    database.exec('ALTER TABLE user_consents ADD COLUMN terms_version TEXT');
+  } catch {
+    /* exists */
+  }
 }
 
 /** Who is responsible for the data, as shown in the privacy notice (Admin → Settings). */
@@ -86,6 +94,7 @@ function controllerInfo() {
 function noticeContent() {
   return {
     policyVersion: POLICY_VERSION,
+    termsVersion: TERMS_VERSION,
     controller: controllerInfo(),
     requiredPoints: REQUIRED_POINTS,
     optional: OPTIONAL_CONSENTS,
@@ -133,12 +142,13 @@ function recordConsent(userId, { accepted, optional }, req, source = 'app') {
   const opt = parseOptional(optional);
   const db = getDb();
   db.prepare(
-    `INSERT INTO user_consents (id, user_id, policy_version, required_accepted, optional, source, ip, user_agent, created_at)
-     VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`
+    `INSERT INTO user_consents (id, user_id, policy_version, terms_version, required_accepted, optional, source, ip, user_agent, created_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
   ).run(
     uuid(),
     userId,
     POLICY_VERSION,
+    TERMS_VERSION,
     JSON.stringify(opt),
     source,
     String(req?.ip || '').replace(/^::ffff:/, '').slice(0, 64) || null,
@@ -184,7 +194,7 @@ function exportUserData(userId, requestedBy = 'patient') {
         'This file holds everything eHealth AI stores about you on its server. Chat conversations are kept only on your own phone or browser, not on the server.',
     },
     account,
-    consents: all('SELECT policy_version, required_accepted, optional, source, created_at FROM user_consents WHERE user_id = ? ORDER BY created_at', userId).map(
+    consents: all('SELECT policy_version, terms_version, required_accepted, optional, source, created_at FROM user_consents WHERE user_id = ? ORDER BY created_at', userId).map(
       (c) => ({ ...c, optional: parseOptional(c.optional) })
     ),
     familyProfiles: all('SELECT * FROM family_profiles WHERE owner_user_id = ?', userId),
@@ -365,7 +375,7 @@ h1{font-size:1.7rem;margin-bottom:4px}h2{font-size:1.15rem;margin-top:28px}
 li{margin:4px 0}a{color:#2563eb}
 </style></head><body>
 <h1>Privacy notice</h1>
-<p class="muted">${escapeHtml(c.name)} · version ${POLICY_VERSION}</p>
+<p class="muted">${escapeHtml(c.name)} · version ${POLICY_VERSION} · see also our <a href="/terms">Terms of Use</a></p>
 
 <div class="box"><strong>In short:</strong> we use the health information you share only to help you and to run the services you ask for.
 We do not sell it. You can download it or delete it at any time in the app under <em>Account → Privacy &amp; data</em>.</div>
@@ -429,6 +439,7 @@ ${contact ? `For any privacy question or request, ${contact}.` : ''}</p>
 module.exports = {
   noticeHtml,
   POLICY_VERSION,
+  TERMS_VERSION,
   OPTIONAL_CONSENTS,
   REQUIRED_POINTS,
   ensurePrivacyTables,

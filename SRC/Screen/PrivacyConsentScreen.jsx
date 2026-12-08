@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../Context/AuthContext';
 import { useMedTheme } from '../hooks/useMedTheme';
-import { fetchPrivacyNotice, privacyNoticeUrl } from '../services/authApi';
+import { fetchPrivacyNotice, privacyNoticeUrl, termsUrl } from '../services/authApi';
 
 /** Shown if the server can't be reached; the server's copy is used when it loads. */
 const FALLBACK = {
@@ -39,13 +39,20 @@ const FALLBACK = {
   ],
 };
 
-export function openPrivacyNotice() {
-  const url = privacyNoticeUrl();
+function openUrl(url) {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     window.open(url, '_blank', 'noopener');
     return;
   }
   Linking.openURL(url).catch(() => {});
+}
+
+export function openPrivacyNotice() {
+  openUrl(privacyNoticeUrl());
+}
+
+export function openTerms() {
+  openUrl(termsUrl());
 }
 
 /**
@@ -110,6 +117,10 @@ export default function PrivacyConsentScreen() {
             <Ionicons name="document-text-outline" size={18} color={med.primary} />
             <Text style={styles.link}>Read the full privacy notice</Text>
           </TouchableOpacity>
+          <TouchableOpacity onPress={openTerms} style={styles.linkRow} accessibilityRole="link">
+            <Ionicons name="reader-outline" size={18} color={med.primary} />
+            <Text style={styles.link}>Read the Terms of Use</Text>
+          </TouchableOpacity>
         </View>
 
         <Text style={styles.section}>OPTIONAL — YOU CAN CHANGE THESE LATER</Text>
@@ -135,7 +146,8 @@ export default function PrivacyConsentScreen() {
         >
           <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? med.primary : med.textMuted} />
           <Text style={styles.agreeText}>
-            I have read the privacy notice and I agree that eHealth AI may use my health information as described.
+            I have read the privacy notice and I agree that eHealth AI may use my health information as described. I accept
+            the Terms of Use.
           </Text>
         </TouchableOpacity>
 

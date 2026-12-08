@@ -112,3 +112,8 @@ export async function exportMyData() {
 export function privacyNoticeUrl() {
   return `${getApiBase() || ''}/privacy`;
 }
+
+/** Terms of Use web page. */
+export function termsUrl() {
+  return `${getApiBase() || ''}/terms`;
+}

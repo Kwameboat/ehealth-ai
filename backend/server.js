@@ -314,6 +314,15 @@ function readAppVersion() {
   return appVersionCache.body;
 }
 
+app.get('/terms', (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(require('./services/terms').termsHtml());
+  } catch (err) {
+    res.status(503).send('Terms of Use are loading — please refresh in a moment.');
+  }
+});
+
 app.get('/privacy', (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-cache');

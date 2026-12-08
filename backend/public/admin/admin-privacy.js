@@ -46,7 +46,7 @@
       <div class="pv-grid">
         <div class="panel">
           <div class="panel-head"><div><h3>Who is responsible for the data</h3>
-            <p>Shown in the privacy notice at <a href="/privacy" target="_blank" rel="noopener">/privacy</a> and in the app.</p></div></div>
+            <p>Shown in the <a href="/privacy" target="_blank" rel="noopener">privacy notice</a> and <a href="/terms" target="_blank" rel="noopener">Terms of Use</a>, and in the app.</p></div></div>
           <form id="pv-form">
             ${FIELDS.map(([key, k, label, ph]) => `<div class="form-row"><label for="pv-${key}">${esc(label)}</label>
               <input id="pv-${key}" name="${key}" value="${esc(c[k] || '')}" placeholder="${esc(ph)}" ${canEdit ? '' : 'disabled'} /></div>`).join('')}
@@ -88,7 +88,7 @@
           <li class="done">Encrypted backups, kept for a limited time (see Backups)</li>
           <li class="${c.dpcRegistration ? 'done' : 'todo'}">Register with the Data Protection Commission and enter the number above</li>
           <li class="${c.email || c.phone ? 'done' : 'todo'}">Give patients a privacy contact (email or phone) above</li>
-          <li class="todo">Have a lawyer review the notice for your organisation — this checklist is not legal advice</li>
+          <li class="todo">Have a lawyer review the privacy notice and Terms of Use for your organisation — this checklist is not legal advice</li>
         </ul>
       </div>`;
 
