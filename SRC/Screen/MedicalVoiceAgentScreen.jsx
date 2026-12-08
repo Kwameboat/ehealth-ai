@@ -6,7 +6,6 @@ import {
 } from "expo-speech-recognition";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   BackHandler,
@@ -28,6 +27,7 @@ import LanguageButton from '../Components/LanguagePicker';
 import { startRecording, transcribeRecording, usesGhanaListening } from '../services/ghanaListen';
 import { languageById, loadChatLanguage } from '../services/chatLanguage';
 import { getSpeechState, subscribeSpeech, isGhanaLang, loadGhanaVoiceStatus, speakReply, stopSpeaking } from '../services/replySpeech';
+import LogoLoader from '../Components/LogoLoader';
 
 const MAX_TURNS = 30;
 
@@ -569,7 +569,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
                 colors={["#e3f2fd", "#bbdefb"]}
                 style={styles.bubbleThinking}
               >
-                <ActivityIndicator size="small" color="#0d47a1" />
+                <LogoLoader size={20} ring={false} style={{ marginRight: 6 }} />
                 <Text style={styles.thinking}>Thinking...</Text>
               </LinearGradient>
             </View>

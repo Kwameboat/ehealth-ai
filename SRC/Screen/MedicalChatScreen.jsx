@@ -35,6 +35,7 @@ import { pickChatAttachments } from '../services/chatAttachmentPicker';
 import { sendChatMessage } from '../services/geminiChat';
 import { saveRecentChatTopic } from '../services/chatStorage';
 import { takeStashedAttachments } from '../services/attachmentBridge';
+import LogoLoader from '../Components/LogoLoader';
 
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
 const CHAT_STORAGE_KEY = '@ehealth_smart_chat_v2';
@@ -472,11 +473,7 @@ export default function MedicalChatScreen({ navigation, route }) {
             {isLoading && (
               <View style={[styles.typing, { paddingHorizontal: r.horizontalPadding }]}>
                 <View style={styles.typingRow}>
-                  <View style={styles.typingDots}>
-                    <View style={[styles.dot, styles.dot1]} />
-                    <View style={[styles.dot, styles.dot2]} />
-                    <View style={[styles.dot, styles.dot3]} />
-                  </View>
+                  <LogoLoader size={22} ring={false} style={{ marginRight: 8 }} />
                   <Text style={styles.typingText}>{typingLabel || 'Agyenim is thinking…'}</Text>
                 </View>
               </View>

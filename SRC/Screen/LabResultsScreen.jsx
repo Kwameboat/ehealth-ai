@@ -2,7 +2,6 @@ import { FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-ico
 import { useNavigation } from '@react-navigation/native';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
@@ -20,6 +19,7 @@ import {
   takeClinicalPhoto,
 } from '../services/clinicalMediaPicker';
 import { analyzeLabFromAssets } from '../services/labAnalysis';
+import LogoLoader from '../Components/LogoLoader';
 
 const LabResultsScreen = () => {
   const theme = useTheme();
@@ -163,7 +163,7 @@ const LabResultsScreen = () => {
 
             {isAnalyzing ? (
               <View style={styles.analyzingContainer}>
-                <ActivityIndicator size="large" color={theme.colors.primary} />
+                <LogoLoader size={44} />
                 <Text style={[styles.analyzingText, { color: theme.colors.text }]}>
                   Analyzing your lab report…
                 </Text>

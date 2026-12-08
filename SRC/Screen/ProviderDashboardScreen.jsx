@@ -22,6 +22,7 @@ import { useAuth } from '../Context/AuthContext';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { declineVisit, fetchProviderProfile, fetchProviderVisits, updateVisitStatus } from '../services/providerApi';
 import { resetToRoute } from '../utils/navigationHelpers';
+import LogoLoader from '../Components/LogoLoader';
 
 const STATUS_COLORS = {
   confirmed: '#3B82F6',
@@ -269,7 +270,7 @@ export default function ProviderDashboardScreen() {
           </View>
         ) : null}
 
-        {loading ? <ActivityIndicator color={med.primary} style={{ marginTop: 24 }} /> : null}
+        {loading ? <LogoLoader size={36} style={{ marginTop: 24 }} /> : null}
 
         {!loading && !error && !visits.length ? (
           <View style={styles.empty}>
@@ -353,7 +354,7 @@ export default function ProviderDashboardScreen() {
                     </TouchableOpacity>
                   </View>
                   {busy ? (
-                    <ActivityIndicator color={med.primary} style={{ marginTop: 12 }} />
+                    <LogoLoader size={36} style={{ marginTop: 12 }} />
                   ) : (
                     <>
                       {step ? (

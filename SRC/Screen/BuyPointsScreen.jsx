@@ -2,7 +2,6 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   Platform,
@@ -26,6 +25,7 @@ import {
   getPendingPaymentReference,
   initializePayment,
 } from '../services/paymentsApi';
+import LogoLoader from '../Components/LogoLoader';
 
 function formatMoney(amountMinor, currency = 'GHS', amountDisplay) {
   if (amountDisplay) return amountDisplay;
@@ -150,7 +150,7 @@ const BuyPointsScreen = () => {
         <Text style={styles.explain}>AI features use a few points each. Top up any time with MoMo or card.</Text>
 
         {loading ? (
-          <ActivityIndicator color={med.primary} style={{ marginTop: 40 }} />
+          <LogoLoader size={36} style={{ marginTop: 40 }} />
         ) : !paystackEnabled ? (
           <View style={styles.notice}>
             <MaterialCommunityIcons name="information-outline" size={20} color={med.textMuted} />
@@ -179,7 +179,7 @@ const BuyPointsScreen = () => {
 
             {pendingRef && autoVerifying && (
               <View style={styles.pendingBox}>
-                <ActivityIndicator color="#00C9A7" style={{ marginBottom: 12 }} />
+                <LogoLoader size={36} style={{ marginBottom: 12 }} />
                 <Text style={styles.pendingTitle}>Adding your points…</Text>
                 <Text style={styles.pendingHint}>
                   Payment detected. Your balance updates automatically after Paystack confirms — usually within a few

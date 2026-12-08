@@ -55,6 +55,40 @@ const iconFontFaces = `
 }
 `;
 
+const bootLoaderCss = `
+#eh-boot{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:#F8FAFC;transition:opacity .35s ease}
+#eh-boot.eh-done{opacity:0;pointer-events:none}
+#eh-boot .eh-ring{position:relative;width:93px;height:93px;display:flex;align-items:center;justify-content:center}
+#eh-boot .eh-ring:before,#eh-boot .eh-ring:after{content:'';position:absolute;inset:0;border-radius:50%;border:4px solid rgba(0,82,212,.13)}
+#eh-boot .eh-ring:after{border-color:transparent;border-top-color:#0052D4;border-right-color:rgba(0,82,212,.53);animation:eh-spin 1.1s linear infinite}
+#eh-boot img{width:64px;height:64px;object-fit:contain;animation:eh-beat 1.1s ease-in-out infinite}
+@keyframes eh-spin{to{transform:rotate(360deg)}}
+@keyframes eh-beat{0%{transform:scale(1)}13%{transform:scale(1.14)}24%{transform:scale(1.05)}36%{transform:scale(1.11)}66%,100%{transform:scale(1)}}
+@media (prefers-color-scheme: dark){#eh-boot{background:#0B1220}}
+@media (prefers-reduced-motion: reduce){#eh-boot img,#eh-boot .eh-ring:after{animation-duration:3s}}
+`;
+
+const bootLoaderJs = `
+/* Logo loader until the app has drawn its first screen. */
+(function () {
+  var start = Date.now();
+  function done() {
+    var el = document.getElementById('eh-boot');
+    if (!el) return;
+    el.className = 'eh-done';
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 400);
+  }
+  function check() {
+    var root = document.getElementById('root');
+    var drawn = root && root.firstElementChild && root.offsetHeight > 0 && root.innerText && root.innerText.trim().length > 0;
+    if (drawn && Date.now() - start > 250) return done();
+    if (Date.now() - start > 20000) return done(); /* never leave it up if something failed */
+    setTimeout(check, 120);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check); else check();
+})();
+`;
+
 const swRegister = `
 /* Keep the browser's install offer (Android/desktop Chrome, Edge, Samsung Internet) even if it
    arrives before the app has loaded; the install screen picks it up from here. */
@@ -234,6 +268,7 @@ export default function Root({ children }: PropsWithChildren) {
         ))}
 
         <style dangerouslySetInnerHTML={{ __html: iconFontFaces }} />
+        <style dangerouslySetInnerHTML={{ __html: bootLoaderCss }} />
         <ScrollViewStyleReset />
         <script dangerouslySetInnerHTML={{ __html: swRegister }} />
       </head>
@@ -270,6 +305,12 @@ export default function Root({ children }: PropsWithChildren) {
             </p>
           </div>
         </noscript>
+        <div id="eh-boot" aria-label="Loading eHealth AI" role="progressbar">
+          <div className="eh-ring">
+            <img src="/ehealth-mark.png" alt="" />
+          </div>
+        </div>
+        <script dangerouslySetInnerHTML={{ __html: bootLoaderJs }} />
         {children}
       </body>
     </html>

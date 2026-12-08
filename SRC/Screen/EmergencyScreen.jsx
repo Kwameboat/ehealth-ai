@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -21,6 +20,7 @@ import {
   GHANA_EMERGENCY_NUMBERS,
 } from '../services/nearbyHospitals';
 import { openDirections, openHospitalMapSearch, openMapsSearchUrl } from '../utils/mapsLinks';
+import LogoLoader from '../Components/LogoLoader';
 
 const { width, height } = Dimensions.get('window');
 
@@ -308,7 +308,7 @@ const EmergencyScreen = ({ navigation }) => {
           
           {isLoading ? (
             <View style={styles.locationPlaceholder}>
-              <ActivityIndicator size="large" color={theme.colors.primary} />
+              <LogoLoader size={44} />
               <Text style={styles.loadingText}>Detecting your location...</Text>
               <Text style={styles.loadingSubtext}>Searching OpenStreetMap for hospitals near you</Text>
             </View>
@@ -366,7 +366,7 @@ const EmergencyScreen = ({ navigation }) => {
           
           {isLoading ? (
             <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={theme.colors.primary} />
+              <LogoLoader size={44} />
               <Text style={styles.loadingText}>Finding nearby hospitals...</Text>
             </View>
           ) : hospitals.length > 0 ? (
@@ -600,7 +600,8 @@ const createStyles = (theme) => StyleSheet.create({
     marginBottom: 10,
   },
   locationPlaceholder: {
-    height: 120,
+    minHeight: 120,
+    paddingVertical: 16,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: theme.colors.background,

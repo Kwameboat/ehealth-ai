@@ -21,6 +21,7 @@ import { useMedTheme } from '../hooks/useMedTheme';
 import { exportMyData, fetchPrivacy, saveConsent } from '../services/authApi';
 import { resetToRoute } from '../utils/navigationHelpers';
 import { openPrivacyNotice, openTerms } from './PrivacyConsentScreen';
+import LogoLoader from '../Components/LogoLoader';
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -157,7 +158,7 @@ export default function PrivacyDataScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {loading ? (
-            <ActivityIndicator color={med.primary} style={{ marginTop: 40 }} />
+            <LogoLoader size={36} style={{ marginTop: 40 }} />
           ) : (
             <>
               <View style={styles.card}>
@@ -198,7 +199,7 @@ export default function PrivacyDataScreen() {
                 </Text>
                 <TouchableOpacity style={styles.outlineBtn} onPress={download} disabled={exporting}>
                   {exporting ? (
-                    <ActivityIndicator color={med.primary} />
+                    <LogoLoader size={20} ring={false} />
                   ) : (
                     <>
                       <Ionicons name="download-outline" size={20} color={med.primary} />

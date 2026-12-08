@@ -8,7 +8,6 @@ import {
 } from 'expo-speech-recognition';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Modal,
@@ -26,6 +25,7 @@ import ClinicalAnalysisView from '../Components/ClinicalAnalysisView';
 import MultiImagePreview from '../Components/MultiImagePreview';
 import { analyzeSymptomFromText } from '../services/symptomAnalysis';
 import { uploadSymptomCameraPhoto, uploadSymptomGalleryImages } from '../services/symptomScreenUpload';
+import LogoLoader from '../Components/LogoLoader';
 
 const BreathingProblemsScreen = ({ navigation }) => {
   const theme = useTheme();
@@ -335,7 +335,7 @@ const BreathingProblemsScreen = ({ navigation }) => {
 
           {isAnalyzing && (
             <View style={styles.analyzingContainer}>
-              <ActivityIndicator size="large" color={theme.colors.primary} />
+              <LogoLoader size={44} />
               <Text style={[styles.analyzingText, { color: theme.colors.text }]}>
                 Analyzing with Gemini AI...
               </Text>

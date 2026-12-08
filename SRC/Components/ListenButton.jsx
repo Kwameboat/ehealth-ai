@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { speakReply, subscribeSpeech } from '../services/replySpeech';
+import LogoLoader from './LogoLoader';
 
 /** Small "Listen" control under an assistant reply. */
 export default function ListenButton({ id, text, lang, label = 'Listen' }) {
@@ -23,7 +24,7 @@ export default function ListenButton({ id, text, lang, label = 'Listen' }) {
       accessibilityLabel={playing ? 'Stop reading' : 'Read this reply aloud'}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={med.primary} style={{ transform: [{ scale: 0.7 }] }} />
+        <LogoLoader size={16} ring={false} style={{ marginRight: 2 }} />
       ) : (
         <Ionicons name={playing ? 'stop' : 'volume-high-outline'} size={15} color={playing ? '#fff' : med.primary} />
       )}

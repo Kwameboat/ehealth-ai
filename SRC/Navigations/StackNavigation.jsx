@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 // Import all your screens
 import OnboardingScreen from '../onboardingscreens/OnboardingScreen';
@@ -45,6 +45,7 @@ import PointsHistoryScreen from '../Screen/PointsHistoryScreen';
 import SkinProblems from '../Screen/SkinIssuesScreen';
 import StomachPain from '../Screen/StomachPain';
 import VomitingNauseaScreen from '../Screen/VomitingNauseaScreen';
+import LogoLoader from '../Components/LogoLoader';
 
 
 
@@ -84,7 +85,7 @@ const StackNavigation = () => {
   if (isLoading || authLoading || !initialRoute) {
     return (
       <View style={styles.loader}>
-        <ActivityIndicator size="large" color="#007AFF" />
+        <LogoLoader size={64} />
       </View>
     );
   }

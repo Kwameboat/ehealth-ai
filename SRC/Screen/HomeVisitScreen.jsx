@@ -26,6 +26,7 @@ import {
   fetchMyHomeVisits,
   payHomeVisit,
 } from '../services/homeVisitApi';
+import LogoLoader from '../Components/LogoLoader';
 
 const STATUS_COLORS = {
   requested: '#F59E0B',
@@ -310,7 +311,7 @@ export default function HomeVisitScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
       ) : null}
-      {!catalog && !loadError ? <ActivityIndicator color={med.primary} style={{ marginTop: 24 }} /> : null}
+      {!catalog && !loadError ? <LogoLoader size={36} style={{ marginTop: 24 }} /> : null}
 
       {catalog && tab === 'book' ? (
         <View>
@@ -386,7 +387,7 @@ export default function HomeVisitScreen({ navigation, route }) {
           <Text style={styles.section}>3. Where should we come?</Text>
           <TouchableOpacity style={styles.locBtn} onPress={useMyLocation} disabled={locating}>
             {locating ? (
-              <ActivityIndicator color={med.primary} />
+              <LogoLoader size={20} ring={false} />
             ) : (
               <MaterialCommunityIcons name={coords ? 'map-marker-check' : 'crosshairs-gps'} size={18} color={med.primary} />
             )}
@@ -548,7 +549,7 @@ export default function HomeVisitScreen({ navigation, route }) {
                 ) : null}
 
                 <View style={styles.actions}>
-                  {working ? <ActivityIndicator color={med.primary} /> : null}
+                  {working ? <LogoLoader size={36} /> : null}
                   {!working && v.canPayOnline && catalog.onlinePayment ? (
                     <TouchableOpacity style={styles.smallBtn} onPress={() => onPay(v)}>
                       <Text style={styles.smallBtnText}>Pay {v.amountDisplay} now</Text>

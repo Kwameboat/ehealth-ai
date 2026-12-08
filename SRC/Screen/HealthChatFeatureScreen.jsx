@@ -1,7 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { askDiet, askNhis } from '../services/healthApi';
+import LogoLoader from '../Components/LogoLoader';
 
 function createMsg(role, text) {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`, role, text };
@@ -114,7 +114,7 @@ export default function HealthChatFeatureScreen({ navigation, route }) {
         />
         {busy ? (
           <View style={styles.typing}>
-            <ActivityIndicator size="small" color={med.primary} />
+            <LogoLoader size={20} ring={false} style={{ marginRight: 6 }} />
             <Text style={styles.typingText}>{typingLabel}</Text>
           </View>
         ) : null}

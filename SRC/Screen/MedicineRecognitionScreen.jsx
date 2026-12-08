@@ -5,7 +5,6 @@ import { attachmentToBase64, guessImageMimeType } from '../services/fileToBase64
 import { scanMedicine } from '../services/healthApi';
 import React, { useState } from 'react';
 import {
-    ActivityIndicator,
     Alert,
     Image,
     Modal,
@@ -17,6 +16,7 @@ import {
     View,
 } from 'react-native';
 import { useTheme } from '../Context/ThemeContext';
+import LogoLoader from '../Components/LogoLoader';
 
 const MedicineRecognitionScreen = () => {
   const theme = useTheme();
@@ -140,7 +140,7 @@ const MedicineRecognitionScreen = () => {
 
             {isAnalyzing ? (
               <View style={styles.analyzingContainer}>
-                <ActivityIndicator size="large" color={theme.colors.primary} />
+                <LogoLoader size={44} />
                 <Text style={[styles.analyzingText, { color: theme.colors.text }]}>Analyzing medication...</Text>
                 <Text style={[styles.analyzingSubtext, { color: theme.colors.textSecondary }]}>
                   Agyenim AI is reading the label
