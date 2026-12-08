@@ -272,9 +272,23 @@ app.use('/admin', express.static(path.join(__dirname, 'public', 'admin'), {
 app.use('/payment', express.static(path.join(__dirname, 'public', 'payment')));
 app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
 
+/**
+ * Caching for the web app: the page, service worker and manifest are always
+ * re-checked so a new deploy is picked up; hashed bundles never change, so
+ * they are cached for a year.
+ */
+function setWebCacheHeaders(res, filePath) {
+  const f = filePath.replace(/\\/g, '/');
+  if (f.includes('/_expo/static/')) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  } else if (/\.html$|\/sw\.js$|\/manifest\.json$/.test(f)) {
+    res.setHeader('Cache-Control', 'no-cache');
+  }
+}
+
 const publicDir = path.join(__dirname, '..', 'public');
 if (fs.existsSync(publicDir)) {
-  app.use(express.static(publicDir));
+  app.use(express.static(publicDir, { setHeaders: setWebCacheHeaders }));
 }
 
 const webDistPath = process.env.WEB_DIST_PATH
@@ -283,8 +297,34 @@ const webDistPath = process.env.WEB_DIST_PATH
     ? path.join(__dirname, '..', 'dist')
     : null;
 
+/**
+ * Which build is live: the app bundle(s) the current index.html loads. Open
+ * and installed copies of the app poll this and reload when it changes.
+ */
+let appVersionCache = { mtime: 0, body: null };
+function readAppVersion() {
+  const indexFile = webDistPath && path.join(webDistPath, 'index.html');
+  if (!indexFile || !fs.existsSync(indexFile)) return { version: null, scripts: [] };
+  const mtime = fs.statSync(indexFile).mtimeMs;
+  if (appVersionCache.body && appVersionCache.mtime === mtime) return appVersionCache.body;
+  const html = fs.readFileSync(indexFile, 'utf8');
+  const scripts = [...html.matchAll(/<script[^>]*\ssrc="(\/_expo\/[^"]+)"/g)].map((m) => m[1]);
+  const version = require('crypto').createHash('sha1').update(scripts.join('|') || html).digest('hex').slice(0, 12);
+  appVersionCache = { mtime, body: { version, scripts } };
+  return appVersionCache.body;
+}
+
+app.get('/app-version.json', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    res.json(readAppVersion());
+  } catch (err) {
+    res.status(500).json({ version: null, scripts: [], error: err.message });
+  }
+});
+
 if (webDistPath && fs.existsSync(webDistPath)) {
-  app.use(express.static(webDistPath));
+  app.use(express.static(webDistPath, { setHeaders: setWebCacheHeaders }));
   console.log(`Serving PWA from ${webDistPath}`);
 }
 
@@ -320,6 +360,7 @@ if (webDistPath && fs.existsSync(webDistPath)) {
     if (req.method !== 'GET') return next();
     const ext = path.extname(req.path);
     if (ext && ext !== '.html') return next();
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(indexHtml, (err) => (err ? next() : undefined));
   });
 }
@@ -348,10 +389,11 @@ app.use((req, res) => {
 function flushDbSync() {
   try {
     const db = getDb();
-    if (typeof db.flush === 'function') db.flush();
+    if (typeof db.flush === 'function') return Promise.resolve(db.flush()).catch(() => undefined);
   } catch {
     /* ignore */
   }
+  return Promise.resolve();
 }
 
 function onListen() {
@@ -373,14 +415,15 @@ function onListen() {
 }
 
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-  process.on(sig, () => {
-    flushDbSync();
+  process.on(sig, async () => {
+    // Docker/Coolify send SIGTERM on redeploy — exit once the DB is written to
+    // disk, so changes from the last few seconds are not lost.
+    await Promise.race([flushDbSync(), new Promise((r) => setTimeout(r, 8000))]);
     clearDbArtifacts();
-    // Docker/Coolify send SIGTERM on redeploy — exit once the DB is flushed.
     if (sig !== 'SIGHUP' && !process.env.PASSENGER_APP_ENV) process.exit(0);
   });
 }
-process.on('beforeExit', flushDbSync);
+process.once('beforeExit', flushDbSync);
 
 module.exports = app;
 

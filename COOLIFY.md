@@ -37,7 +37,7 @@ Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The
 |----------|----------|-------|
 | `APP_API_SECRET` | recommended | Long random string. Served to the PWA at runtime. If you leave it out, the server generates one and keeps it in `/app/data` (needs the volume). |
 | `JWT_SECRET` | recommended | Long random string (`openssl rand -hex 32`). Generated and kept in `/app/data` if left out. |
-| `ADMIN_PASSWORD` | ✅ | Admin console password. |
+| `ADMIN_PASSWORD` | ✅ | Admin console password. Applied on first start and whenever you change this value; in between, it can be changed in Admin → Change Password. |
 | `ADMIN_USERNAME` | | Defaults to `admin`. |
 | `OPENROUTER_API_KEY` | ✅ for AI | From [openrouter.ai/keys](https://openrouter.ai/keys). Powers every AI feature (chat, symptom checker, lab reports and PDFs, medicine photos, WhatsApp text, images and voice notes). |
 | `OPENROUTER_MODEL` | | Defaults to `google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5`. Comma-separated: the first is used, the others are automatic fallbacks. |

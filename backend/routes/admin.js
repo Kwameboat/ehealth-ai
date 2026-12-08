@@ -29,6 +29,7 @@ const {
 const { getDashboardData, getFreshCache, getStaleCache } = require('../services/dashboardCache');
 const { isDbReady } = require('../db/ensureDb');
 const { ensureAdminDatabase } = require('../middleware/adminDb');
+const { changeAdminPassword } = require('../services/adminUser');
 const { adminRouter: whatsappAdminRouter } = require('./whatsapp-bridge');
 
 const router = express.Router();
@@ -67,6 +68,27 @@ router.get('/session', requireAdminAuth, (req, res) => {
 });
 
 router.use(requireAdminAuth);
+
+router.post('/password', (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    const result = changeAdminPassword(req.adminId, currentPassword, newPassword);
+    if (!result.ok) {
+      return res.status(result.status).json({ error: { message: result.message, field: result.field } });
+    }
+    // Other devices are signed out; this one gets a fresh session.
+    const token = signAdminToken(result.admin);
+    res.json({
+      ok: true,
+      token,
+      admin: { id: result.admin.id, username: result.admin.username },
+      envPasswordSet: Boolean(process.env.ADMIN_PASSWORD),
+    });
+  } catch (err) {
+    console.error('Admin password change error:', err);
+    res.status(500).json({ error: { message: 'Could not change the password. Please try again.' } });
+  }
+});
 
 router.use('/whatsapp', whatsappAdminRouter);
 router.use('/home-visits', require('./adminHomeVisits'));

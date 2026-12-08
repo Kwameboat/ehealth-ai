@@ -53,6 +53,7 @@ const PAGE_TITLES = {
   payments: 'Payments',
   delivery: 'Medicine Delivery',
   settings: 'Settings & API Keys',
+  password: 'Change Password',
 };
 
 function getToken() {
@@ -190,7 +191,7 @@ async function handleLoginSubmit(e) {
       msg.includes('timed out') || msg === 'Failed to fetch'
         ? 'Server not responding. Use https://www.ehealthaigh.com/admin then RESTART Node.js'
         : msg.includes('Invalid credentials')
-          ? 'Invalid username or password — must match cPanel ADMIN_USERNAME / ADMIN_PASSWORD'
+          ? 'Invalid username or password.'
           : msg;
     errEl.classList.remove('hidden');
   } finally {
@@ -222,6 +223,7 @@ function showPage(name) {
     payments: loadPayments,
     delivery: loadDelivery,
     settings: loadSettings,
+    password: () => (typeof window.loadPasswordPage === 'function' ? window.loadPasswordPage() : undefined),
   };
   if (loaders[name]) loaders[name]();
 }

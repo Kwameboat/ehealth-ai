@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('./userAuth');
+const { getStoredValue } = require('../services/runtimeSecrets');
 
 const ADMIN_JWT_EXPIRES = process.env.ADMIN_JWT_EXPIRES || '8h';
 
@@ -19,6 +20,9 @@ function requireAdminAuth(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     if (payload.type !== 'admin') throw new Error('Invalid token type');
+    // Sessions from before the last password change are signed out.
+    const changedAt = Number(getStoredValue('adminPasswordChangedAt')) || 0;
+    if (changedAt && (payload.iat || 0) < changedAt) throw new Error('Password changed');
     req.adminId = payload.sub;
     req.adminUsername = payload.username;
     next();

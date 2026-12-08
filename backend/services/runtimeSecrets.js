@@ -70,6 +70,25 @@ function getGeneratedAdminPassword() {
   return stored.adminPassword;
 }
 
+/** Small values kept beside the secrets (never sent to the browser). */
+function getStoredValue(key) {
+  return load()[key];
+}
+
+function setStoredValue(key, value) {
+  const stored = load();
+  if (value == null) delete stored[key];
+  else stored[key] = value;
+  try {
+    fs.mkdirSync(path.dirname(FILE), { recursive: true });
+    fs.writeFileSync(FILE, JSON.stringify(stored), { mode: 0o600 });
+    return true;
+  } catch (err) {
+    console.warn(`[secrets] Could not save ${key}:`, err.message);
+    return false;
+  }
+}
+
 function secretSources() {
   return {
     appApiSecret: clean(process.env.APP_API_SECRET) ? 'env' : 'generated',
@@ -77,4 +96,11 @@ function secretSources() {
   };
 }
 
-module.exports = { getAppApiSecret, getJwtSecret, getGeneratedAdminPassword, secretSources };
+module.exports = {
+  getAppApiSecret,
+  getJwtSecret,
+  getGeneratedAdminPassword,
+  getStoredValue,
+  setStoredValue,
+  secretSources,
+};

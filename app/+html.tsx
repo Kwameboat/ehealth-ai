@@ -58,11 +58,91 @@ const iconFontFaces = `
 const swRegister = `
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('/sw.js').catch(function (err) {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function (err) {
       console.warn('SW registration failed:', err);
     });
   });
 }
+
+/* Auto-update: open or installed copies of the app check for a new deploy and reload. */
+(function () {
+  if (!window.fetch || !document.querySelectorAll) return;
+  // Runs in <head>: the bundle <script> tags are read when checking, once the page has loaded.
+  function loadedScripts() {
+    return Array.prototype.map.call(document.querySelectorAll('script[src*="/_expo/"]'), function (s) {
+      return s.getAttribute('src');
+    });
+  }
+  var KEY = '@app_update_reload';
+  var pending = null, checking = false, lastCheck = 0, banner = null;
+
+  function busy() {
+    var a = document.activeElement;
+    return !!(a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && a.value && String(a.value).trim());
+  }
+  function reload() {
+    try { sessionStorage.setItem(KEY, JSON.stringify({ v: pending, t: Date.now() })); } catch (e) {}
+    window.location.reload();
+  }
+  function showBanner(auto) {
+    if (!document.body) return;
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.setAttribute('role', 'status');
+      banner.style.cssText = 'position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:99999;' +
+        'background:#0B1220;color:#fff;border-radius:999px;padding:10px 12px 10px 18px;display:flex;align-items:center;gap:12px;' +
+        'font:600 14px/1.2 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:92vw;white-space:nowrap';
+      document.body.appendChild(banner);
+    }
+    banner.innerHTML = auto
+      ? '<span>Updating eHealth AI…</span>'
+      : '<span>A new version is ready</span><button type="button" style="background:#0052D4;color:#fff;border:0;border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer">Update</button>';
+    var btn = banner.querySelector('button');
+    if (btn) btn.onclick = reload;
+  }
+  function apply() {
+    var last = null;
+    try { last = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) {}
+    // Already reloaded for this version but still old (a cache in between): let the person choose.
+    if (last && last.v === pending && Date.now() - last.t < 5 * 60 * 1000) { showBanner(false); return; }
+    if (document.visibilityState === 'hidden') { reload(); return; }
+    if (busy()) { showBanner(false); return; }
+    showBanner(true);
+    setTimeout(reload, 1200);
+  }
+  function check(force) {
+    var now = Date.now();
+    if (checking || (!force && now - lastCheck < 30000)) return;
+    lastCheck = now;
+    checking = true;
+    fetch('/app-version.json', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var mine = loadedScripts();
+        if (!mine.length || !d || !d.scripts || !d.scripts.length) return;
+        var changed = d.scripts.some(function (s) { return mine.indexOf(s) < 0; });
+        if (changed) { pending = d.version || d.scripts.join('|'); apply(); }
+      })
+      .catch(function () {})
+      .then(function () { checking = false; });
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update().catch(function () {}); }).catch(function () {});
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      if (pending) reload();
+    } else {
+      check(false);
+    }
+  });
+  window.addEventListener('focus', function () { check(false); });
+  window.addEventListener('online', function () { check(true); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) check(true); });
+  setTimeout(function () { check(true); }, 8000);
+  setInterval(function () { if (document.visibilityState !== 'hidden') check(true); }, 5 * 60 * 1000);
+})();
 `;
 
 const bingVerification = process.env.EXPO_PUBLIC_BING_SITE_VERIFICATION;
