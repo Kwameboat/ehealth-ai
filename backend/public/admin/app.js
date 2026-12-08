@@ -54,6 +54,7 @@ const PAGE_TITLES = {
   delivery: 'Medicine Delivery',
   settings: 'Settings & API Keys',
   password: 'Change Password',
+  team: 'Team & Access',
 };
 
 function getToken() {
@@ -69,6 +70,110 @@ function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(ADMIN_KEY);
 }
+
+
+// ---- Access control (what this admin may see and change) ----
+// Page → module key on the server (services/adminAccess.js). null = everyone.
+const PAGE_MODULE = {
+  dashboard: 'dashboard',
+  analytics: 'analytics',
+  users: 'users',
+  points: 'points',
+  system: 'system',
+  packages: 'packages',
+  doctors: 'doctors',
+  homevisits: 'homevisits',
+  broadcasts: 'broadcasts',
+  payments: 'payments',
+  delivery: 'delivery',
+  whatsapp: 'whatsapp',
+  settings: 'settings',
+  password: null,
+  team: 'owner',
+};
+const PAGE_ORDER = Object.keys(PAGE_MODULE);
+const ACCESS_RANK = { none: 0, view: 1, manage: 2 };
+
+function currentAdmin() {
+  try {
+    return JSON.parse(localStorage.getItem(ADMIN_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function isOwner(admin = currentAdmin()) {
+  // Sessions saved before roles existed have no role: they were the owner.
+  return !admin.role || admin.role === 'owner';
+}
+
+function accessLevel(module, admin = currentAdmin()) {
+  if (!module) return 'manage';
+  if (isOwner(admin)) return 'manage';
+  if (module === 'owner') return 'none';
+  return (admin.permissions && admin.permissions[module]) || 'none';
+}
+
+function canAccess(module, level = 'view') {
+  return ACCESS_RANK[accessLevel(module)] >= ACCESS_RANK[level];
+}
+
+function pageAllowed(name) {
+  return canAccess(PAGE_MODULE[name] === undefined ? 'owner' : PAGE_MODULE[name], 'view');
+}
+
+function firstAllowedPage() {
+  return PAGE_ORDER.find((p) => p !== 'password' && pageAllowed(p)) || 'password';
+}
+
+function roleLabel(admin = currentAdmin()) {
+  if (isOwner(admin)) return 'Owner · full access';
+  const n = Object.values(admin.permissions || {}).filter((v) => v !== 'none').length;
+  return `Staff · ${n} module${n === 1 ? '' : 's'}`;
+}
+
+/** Show only the menu items and buttons this admin is allowed to use. */
+function applyAdminAccess() {
+  const admin = currentAdmin();
+  const locked = Boolean(admin.mustChangePassword);
+  document.querySelectorAll('.nav-item[data-page]').forEach((btn) => {
+    const page = btn.dataset.page;
+    btn.classList.toggle('hidden', locked ? page !== 'password' : !pageAllowed(page));
+  });
+  const emergency = document.getElementById('emergency-btn');
+  if (emergency) emergency.classList.toggle('hidden', locked || !(canAccess('points', 'manage') || canAccess('settings', 'manage')));
+  const fab = document.getElementById('fab-btn');
+  if (fab) fab.classList.toggle('hidden', locked || !canAccess('users'));
+  const gear = document.querySelector('.icon-btn[data-page="settings"]');
+  if (gear) gear.classList.toggle('hidden', locked || !canAccess('settings'));
+  const search = document.querySelector('.search-wrap');
+  if (search) search.classList.toggle('hidden', locked || !canAccess('users'));
+  const name = admin.fullName || admin.username || 'Admin';
+  const nameEl = document.getElementById('admin-name');
+  if (nameEl) nameEl.textContent = name;
+  const roleEl = document.getElementById('admin-role');
+  if (roleEl) roleEl.textContent = roleLabel(admin);
+  const av = document.getElementById('admin-avatar');
+  if (av) av.textContent = initials(name);
+}
+window.applyAdminAccess = applyAdminAccess;
+
+const READONLY_KEEP = /retry|refresh|revert|reload|search|filter|view|details|close|cancel|load more|show|copy/i;
+
+/** On a view-only page, hide the buttons that change things (the server refuses them anyway). */
+function applyReadonly(section) {
+  if (!section || !section.classList.contains('readonly')) return;
+  section.querySelectorAll('button, .btn').forEach((b) => {
+    if (b.closest('.readonly-banner')) return;
+    if (b.classList.contains('page-retry') || READONLY_KEEP.test(b.textContent || '')) return;
+    if (/(^|[\s-])tabs?($|\s)/.test(b.className) || b.closest('[role="tablist"]')) return;
+    b.classList.add('ro-hidden');
+  });
+}
+
+const readonlyObserver = new MutationObserver(() => {
+  document.querySelectorAll('.page.readonly:not(.hidden)').forEach(applyReadonly);
+});
 
 async function waitForDbReady(maxMs = 8000) {
   const started = Date.now();
@@ -147,10 +252,9 @@ function showLogin() {
 function showApp() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
-  const admin = JSON.parse(localStorage.getItem(ADMIN_KEY) || '{}');
-  const name = admin.username || 'Admin';
-  document.getElementById('admin-name').textContent = name;
-  document.getElementById('admin-avatar').textContent = name.slice(0, 2).toUpperCase();
+  applyAdminAccess();
+  const content = document.querySelector('.page-content');
+  if (content) readonlyObserver.observe(content, { childList: true, subtree: true });
 }
 
 async function handleLoginSubmit(e) {
@@ -183,7 +287,7 @@ async function handleLoginSubmit(e) {
     if (!data?.token) throw new Error('Login response missing token — RESTART Node.js in cPanel');
     setSession(data.token, data.admin);
     showApp();
-    showPage('dashboard');
+    showPage(data.admin?.mustChangePassword ? 'password' : firstAllowedPage());
   } catch (err) {
     clearSession();
     const msg = err.message || 'Login failed';
@@ -204,7 +308,51 @@ async function handleLoginSubmit(e) {
 
 document.getElementById('login-form')?.addEventListener('submit', handleLoginSubmit);
 
+let lastAccessRefresh = Date.now();
+/** Pick up permission changes an owner made while this tab was open. */
+function refreshAccessSoon() {
+  if (Date.now() - lastAccessRefresh < 30000 || !getToken()) return;
+  lastAccessRefresh = Date.now();
+  api('/session', {}, 0, { silentAuth: true })
+    .then((data) => {
+      if (!data?.admin) return;
+      const before = JSON.stringify(currentAdmin());
+      setSession(getToken(), data.admin);
+      if (JSON.stringify(data.admin) !== before) {
+        applyAdminAccess();
+        const active = document.querySelector('.nav-item.active')?.dataset.page;
+        if (active && !pageAllowed(active)) showPage(firstAllowedPage());
+      }
+    })
+    .catch((err) => {
+      if (/turned off|no longer exists|password was changed|expired admin session/i.test(err.message || '')) {
+        clearSession();
+        showLogin();
+      }
+    });
+}
+
 function showPage(name) {
+  refreshAccessSoon();
+  const me = currentAdmin();
+  if (me.mustChangePassword) name = 'password';
+  else if (!document.getElementById(`page-${name}`) || !pageAllowed(name)) name = firstAllowedPage();
+  const section = document.getElementById(`page-${name}`);
+  const level = accessLevel(PAGE_MODULE[name]);
+  section.classList.toggle('readonly', level === 'view');
+  let banner = document.getElementById('readonly-banner');
+  if (level === 'view') {
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'readonly-banner';
+      banner.className = 'readonly-banner';
+      banner.textContent = 'View only — you can look but not make changes here. Ask an owner if you need more access.';
+    }
+    section.parentNode.insertBefore(banner, section);
+    banner.classList.remove('hidden');
+  } else if (banner) {
+    banner.classList.add('hidden');
+  }
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
   document.querySelectorAll('.page').forEach((p) => p.classList.add('hidden'));
   document.getElementById(`page-${name}`).classList.remove('hidden');
@@ -224,8 +372,10 @@ function showPage(name) {
     delivery: loadDelivery,
     settings: loadSettings,
     password: () => (typeof window.loadPasswordPage === 'function' ? window.loadPasswordPage() : undefined),
+    team: () => (typeof window.loadTeamPage === 'function' ? window.loadTeamPage() : undefined),
   };
   if (loaders[name]) loaders[name]();
+  setTimeout(() => applyReadonly(section), 0);
 }
 
 function openModal(title, bodyHtml, onConfirm, confirmLabel = 'Save') {
@@ -962,6 +1112,7 @@ document.getElementById('global-search')?.addEventListener('keydown', (e) => {
 });
 
 document.getElementById('emergency-btn').onclick = async () => {
+  if (!(canAccess('points', 'manage') || canAccess('settings', 'manage'))) return;
   if (!confirm('Emergency Override will DISABLE point deductions system-wide. Continue?')) return;
   await api('/settings', {
     method: 'PUT',
@@ -1272,8 +1423,26 @@ async function bootApp() {
     showLogin();
     return;
   }
+  // Refresh role and permissions: an owner may have changed them since the last visit.
+  try {
+    const data = await api('/session', {}, 0, { silentAuth: true, timeoutMs: 15000 });
+    if (data?.admin) setSession(getToken(), data.admin);
+    else throw Object.assign(new Error('signed out'), { auth: true });
+  } catch (err) {
+    if (err.auth || /401|session|turned off|no longer exists|password was changed/i.test(err.message || '')) {
+      clearSession();
+      showLogin();
+      const errEl = document.getElementById('login-error');
+      if (errEl && err.message && !err.auth) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    // Server unreachable: carry on with the saved profile; pages show their own errors.
+  }
   showApp();
-  showPage('dashboard');
+  showPage(currentAdmin().mustChangePassword ? 'password' : firstAllowedPage());
 }
 
 bootApp();

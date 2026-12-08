@@ -5,13 +5,11 @@ const secrets = require('./runtimeSecrets');
 const LEGACY_DEFAULT = 'admin123';
 const MIN_PASSWORD_LENGTH = 10;
 
-/** Admin sessions signed before this time (seconds) are no longer accepted. */
-function getPasswordChangedAt() {
-  return Number(secrets.getStoredValue('adminPasswordChangedAt')) || 0;
-}
-
-function markPasswordChanged() {
-  secrets.setStoredValue('adminPasswordChangedAt', Math.floor(Date.now() / 1000));
+/** Sign out every session of this admin made before now (bumps the session version). */
+function markPasswordChanged(adminId) {
+  getDb()
+    .prepare('UPDATE admins SET pw_changed_at = ?, updated_at = ? WHERE id = ?')
+    .run(Date.now(), now(), adminId);
 }
 
 /**
@@ -56,9 +54,11 @@ function ensureAdminUser() {
   if (row) {
     if (envPassword) {
       if (envPasswordIsNew(envPassword)) {
-        database.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(password, 10), row.id);
+        database
+          .prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+          .run(bcrypt.hashSync(password, 10), row.id);
         rememberEnvPassword(envPassword);
-        markPasswordChanged();
+        markPasswordChanged(row.id);
         console.log(`[admin] Password set from ADMIN_PASSWORD for "${username}"`);
       } else {
         console.log(`[admin] ADMIN_PASSWORD unchanged; keeping the current password for "${username}"`);
@@ -67,18 +67,20 @@ function ensureAdminUser() {
       // Replace the public default; keep any password that is neither the default nor ours.
       if (bcrypt.compareSync(LEGACY_DEFAULT, row.password_hash)) {
         database.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(generated, 10), row.id);
-        markPasswordChanged();
+        markPasswordChanged(row.id);
         console.log('[admin] Replaced the default admin password "admin123" with a generated one.');
         announce();
       } else if (bcrypt.compareSync(generated, row.password_hash)) {
         announce();
       }
     }
+    // The main account (ADMIN_USERNAME) is always an active owner: the way back in.
+    database.prepare("UPDATE admins SET role = 'owner', is_active = 1 WHERE id = ?").run(row.id);
     return { username, created: false };
   }
 
   database
-    .prepare('INSERT INTO admins (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)')
+    .prepare("INSERT INTO admins (id, username, password_hash, created_at, role, is_active) VALUES (?, ?, ?, ?, 'owner', 1)")
     .run(uuid(), username, bcrypt.hashSync(password, 10), now());
   if (envPassword) rememberEnvPassword(envPassword);
   console.log(`[admin] Created admin "${username}"`);
@@ -113,10 +115,16 @@ function changeAdminPassword(adminId, currentPassword, newPassword) {
   const problem = checkNewPassword(newPassword, admin.username);
   if (problem) return { ok: false, status: 400, field: 'new', message: problem };
 
-  database.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(newPassword), 10), admin.id);
-  markPasswordChanged();
+  database
+    .prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+    .run(bcrypt.hashSync(String(newPassword), 10), admin.id);
+  markPasswordChanged(admin.id);
   console.log(`[admin] Password changed from the dashboard for "${admin.username}"`);
   return { ok: true, admin };
 }
 
-module.exports = { ensureAdminUser, changeAdminPassword, getPasswordChangedAt, MIN_PASSWORD_LENGTH };
+function mainAdminUsername() {
+  return (process.env.ADMIN_USERNAME || 'admin').trim();
+}
+
+module.exports = { ensureAdminUser, changeAdminPassword, checkNewPassword, markPasswordChanged, mainAdminUsername, MIN_PASSWORD_LENGTH };

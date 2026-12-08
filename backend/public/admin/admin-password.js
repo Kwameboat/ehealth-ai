@@ -33,14 +33,16 @@
     const el = document.getElementById('page-password');
     if (!el) return;
     const admin = JSON.parse(localStorage.getItem('medassistant_admin_user') || '{}');
+    const forced = Boolean(admin.mustChangePassword);
     el.innerHTML = `
       <div class="page-intro">
-        <div><h2>Change password</h2><p>Signed in as <strong>${escapeHtml(admin.username || 'admin')}</strong></p></div>
+        <div><h2>${forced ? 'Choose your password' : 'Change password'}</h2><p>Signed in as <strong>${escapeHtml(admin.username || 'admin')}</strong></p></div>
       </div>
+      ${forced ? `<div class="tm-forced" style="max-width:520px"><strong>Welcome${admin.fullName ? `, ${escapeHtml(admin.fullName.split(' ')[0])}` : ''}!</strong> You signed in with a temporary password. Choose your own password to continue — only you will know it.</div>` : ''}
       <div class="panel" style="max-width:520px">
         <form id="pw-form" autocomplete="on">
           <input type="text" name="username" autocomplete="username" value="${escapeHtml(admin.username || 'admin')}" hidden />
-          ${field('pw-current', 'Current password', 'current-password')}
+          ${field('pw-current', forced ? 'Temporary password' : 'Current password', 'current-password')}
           ${field('pw-new', 'New password', 'new-password')}
           <div style="height:6px;border-radius:4px;background:var(--border);overflow:hidden;margin:-6px 0 6px">
             <div id="pw-meter" style="height:100%;width:0;transition:width .2s"></div>
@@ -120,6 +122,11 @@
           return;
         }
         setSession(data.token, data.admin);
+        if (forced) {
+          if (typeof window.applyAdminAccess === 'function') window.applyAdminAccess();
+          showPage(firstAllowedPage());
+          return;
+        }
         ['pw-current', 'pw-new', 'pw-confirm'].forEach((id) => { document.getElementById(id).value = ''; });
         newInput.oninput();
         const ok = document.getElementById('pw-ok');

@@ -30,12 +30,44 @@ const {
 const { getDashboardData, getFreshCache, getStaleCache } = require('../services/dashboardCache');
 const { isDbReady } = require('../db/ensureDb');
 const { ensureAdminDatabase } = require('../middleware/adminDb');
-const { changeAdminPassword } = require('../services/adminUser');
+const { changeAdminPassword, mainAdminUsername } = require('../services/adminUser');
+const { enforceAdminAccess, adminProfile } = require('../services/adminAccess');
 const { adminRouter: whatsappAdminRouter } = require('./whatsapp-bridge');
 
 const router = express.Router();
 
 router.use(ensureAdminDatabase);
+
+// Simple brute-force guard: too many wrong passwords for one IP + username
+// locks that pair out for a while.
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 10;
+const loginFails = new Map();
+
+function loginKey(req, name) {
+  return `${req.ip || 'unknown'}|${String(name).toLowerCase()}`;
+}
+function loginLocked(key) {
+  const entry = loginFails.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.first > LOGIN_WINDOW_MS) {
+    loginFails.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILS;
+}
+function noteLoginFail(key) {
+  const entry = loginFails.get(key);
+  if (!entry || Date.now() - entry.first > LOGIN_WINDOW_MS) {
+    loginFails.set(key, { first: Date.now(), count: 1 });
+  } else {
+    entry.count += 1;
+  }
+  if (loginFails.size > 5000) {
+    const cutoff = Date.now() - LOGIN_WINDOW_MS;
+    for (const [k, v] of loginFails) if (v.first < cutoff) loginFails.delete(k);
+  }
+}
 
 router.post('/login', async (req, res) => {
   try {
@@ -44,15 +76,29 @@ router.post('/login', async (req, res) => {
     if (!name || !password) {
       return res.status(400).json({ error: { message: 'Username and password required' } });
     }
-    const admin = getDb().prepare('SELECT * FROM admins WHERE username = ?').get(name);
-    if (!admin?.password_hash) {
+    const key = loginKey(req, name);
+    if (loginLocked(key)) {
+      return res.status(429).json({
+        error: { message: 'Too many wrong attempts. Please wait 15 minutes and try again.' },
+      });
+    }
+    const db = getDb();
+    const admin = db.prepare('SELECT * FROM admins WHERE lower(username) = lower(?)').get(name);
+    if (!admin?.password_hash || !bcrypt.compareSync(password, admin.password_hash)) {
+      noteLoginFail(key);
       return res.status(401).json({ error: { message: 'Invalid credentials' } });
     }
-    if (!bcrypt.compareSync(password, admin.password_hash)) {
-      return res.status(401).json({ error: { message: 'Invalid credentials' } });
+    if (admin.is_active === 0) {
+      return res.status(403).json({
+        error: { message: 'This account has been turned off. Ask the owner to turn it back on.' },
+      });
     }
+    loginFails.delete(key);
+    const ts = now();
+    db.prepare('UPDATE admins SET last_login_at = ? WHERE id = ?').run(ts, admin.id);
+    admin.last_login_at = ts;
     const token = signAdminToken(admin);
-    res.json({ token, admin: { id: admin.id, username: admin.username } });
+    res.json({ token, admin: adminProfile(admin) });
   } catch (err) {
     console.error('Admin login error:', err);
     res.status(500).json({
@@ -65,10 +111,11 @@ router.post('/login', async (req, res) => {
 });
 
 router.get('/session', requireAdminAuth, (req, res) => {
-  res.json({ ok: true, admin: { id: req.adminId, username: req.adminUsername } });
+  res.json({ ok: true, admin: req.admin });
 });
 
 router.use(requireAdminAuth);
+router.use(enforceAdminAccess);
 
 router.post('/password', (req, res) => {
   try {
@@ -78,12 +125,13 @@ router.post('/password', (req, res) => {
       return res.status(result.status).json({ error: { message: result.message, field: result.field } });
     }
     // Other devices are signed out; this one gets a fresh session.
-    const token = signAdminToken(result.admin);
+    const fresh = getDb().prepare('SELECT * FROM admins WHERE id = ?').get(result.admin.id);
+    const token = signAdminToken(fresh);
     res.json({
       ok: true,
       token,
-      admin: { id: result.admin.id, username: result.admin.username },
-      envPasswordSet: Boolean(process.env.ADMIN_PASSWORD),
+      admin: adminProfile(fresh),
+      envPasswordSet: Boolean(process.env.ADMIN_PASSWORD) && fresh.username.toLowerCase() === mainAdminUsername().toLowerCase(),
     });
   } catch (err) {
     console.error('Admin password change error:', err);
@@ -91,6 +139,7 @@ router.post('/password', (req, res) => {
   }
 });
 
+router.use('/admins', require('./adminTeam'));
 router.use('/whatsapp', whatsappAdminRouter);
 router.use('/home-visits', require('./adminHomeVisits'));
 

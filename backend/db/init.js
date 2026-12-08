@@ -554,6 +554,29 @@ function seedPointPackages() {
   }
 }
 
+/** Admin team: roles, module permissions, status, forced password change. */
+function migrateAdminColumns(database) {
+  const cols = [
+    ['full_name', 'TEXT'],
+    ['email', 'TEXT'],
+    ["role", "TEXT NOT NULL DEFAULT 'owner'"],
+    ['permissions', 'TEXT'],
+    ['is_active', 'INTEGER NOT NULL DEFAULT 1'],
+    ['must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
+    ['pw_changed_at', 'INTEGER NOT NULL DEFAULT 0'],
+    ['last_login_at', 'TEXT'],
+    ['created_by', 'TEXT'],
+    ['updated_at', 'TEXT'],
+  ];
+  for (const [name, type] of cols) {
+    try {
+      database.exec(`ALTER TABLE admins ADD COLUMN ${name} ${type}`);
+    } catch {
+      /* column exists */
+    }
+  }
+}
+
 function seedAdmin() {
   const database = getDb();
   const count = database.prepare('SELECT COUNT(*) AS c FROM admins').get().c;
@@ -637,6 +660,7 @@ async function initDatabase() {
     seedPointPackages();
     seedSettings();
     seedWhatsAppSettings();
+    migrateAdminColumns(db);
     seedAdmin();
     const { ensureAdminUser } = require('../services/adminUser');
     ensureAdminUser();

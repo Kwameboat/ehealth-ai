@@ -329,7 +329,7 @@ if (webDistPath && fs.existsSync(webDistPath)) {
 }
 
 app.use('/admin/api', adminRoutes);
-app.use('/api/admin/whatsapp', requireAdminAuth, whatsappAdminRouter);
+app.use('/api/admin/whatsapp', requireAdminAuth, require('./services/adminAccess').requireModule('whatsapp'), whatsappAdminRouter);
 
 app.use('/api/auth', requireAppAuth, authRoutes);
 app.use('/api', requireAppAuth, userRoutes);
