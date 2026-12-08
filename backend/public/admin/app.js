@@ -160,6 +160,8 @@ function applyAdminAccess() {
 }
 window.applyAdminAccess = applyAdminAccess;
 
+// Pages that only show information: no view-only banner or hidden buttons.
+const READ_ONLY_PAGES = new Set(['dashboard', 'analytics', 'activity']);
 const READONLY_KEEP = /retry|refresh|revert|reload|search|filter|view|details|close|cancel|load more|show|copy/i;
 
 /** On a view-only page, hide the buttons that change things (the server refuses them anyway). */
@@ -341,9 +343,9 @@ function showPage(name) {
   else if (!document.getElementById(`page-${name}`) || !pageAllowed(name)) name = firstAllowedPage();
   const section = document.getElementById(`page-${name}`);
   const level = accessLevel(PAGE_MODULE[name]);
-  section.classList.toggle('readonly', level === 'view' && name !== 'activity');
+  section.classList.toggle('readonly', level === 'view' && !READ_ONLY_PAGES.has(name));
   let banner = document.getElementById('readonly-banner');
-  if (level === 'view' && name !== 'activity') {
+  if (level === 'view' && !READ_ONLY_PAGES.has(name)) {
     if (!banner) {
       banner = document.createElement('div');
       banner.id = 'readonly-banner';
@@ -360,7 +362,7 @@ function showPage(name) {
   document.getElementById(`page-${name}`).classList.remove('hidden');
   document.getElementById('page-title').textContent = PAGE_TITLES[name] || name;
   const loaders = {
-    dashboard: loadDashboard,
+    dashboard: () => window.loadDashboard?.(),
     analytics: loadAnalytics,
     users: loadUsers,
     points: loadPointRules,
@@ -470,107 +472,7 @@ function riskFromBalance(balance, isActive) {
   return { cls: 'risk-low', label: 'Low' };
 }
 
-function buildBarChart(topFeatures, usageToday) {
-  const hours = ['08:00', '10:00', '12:00', '02:00', '04:00'];
-  const base = topFeatures?.length ? Math.max(...topFeatures.map((f) => f.count), 1) : 1;
-  const values = hours.map((_, i) => {
-    const f = topFeatures?.[i % (topFeatures?.length || 1)];
-    return f ? Math.round((f.count / base) * 100) : 20 + i * 15;
-  });
-  const max = Math.max(...values, 1);
-  const peakIdx = values.indexOf(Math.max(...values));
-  return hours
-    .map((label, i) => {
-      const h = Math.max(12, (values[i] / max) * 120);
-      const peak = i === peakIdx ? `data-peak="Peak: ${usageToday || values[i]} Ops"` : '';
-      return `<div class="bar-col"><div class="bar ${i === peakIdx ? 'peak' : ''}" style="height:${h}px" ${peak}></div><span class="bar-label">${label}</span></div>`;
-    })
-    .join('');
-}
-
-async function loadDashboard() {
-  const el = document.getElementById('page-dashboard');
-  await runPage(el, 'Loading clinical data…', async () => {
-  const data = await api('/dashboard', {}, 0, { timeoutMs: 5000 });
-  const { stats, recentUsage, topFeatures } = data;
-  const staleBanner = data.stale
-    ? '<p class="muted" style="margin-bottom:12px">Showing cached data — database is catching up.</p>'
-    : '';
-  const accuracy = stats.users > 0 ? Math.min(99.9, 95 + stats.activeUsers / Math.max(stats.users, 1) * 4).toFixed(1) : '99.8';
-  const growth = stats.users > 0 ? `+${Math.min(12, Math.round((stats.activeUsers / stats.users) * 10))}%` : '+0%';
-
-  el.innerHTML = `${staleBanner}
-    <div class="metrics-row">
-      <div class="metric-card">
-        <div class="metric-header">
-          <span>Total Active Patients</span>
-          <div class="metric-icon blue">👥</div>
-        </div>
-        <div class="metric-value">${stats.activeUsers.toLocaleString()}<span class="metric-trend">${growth}</span></div>
-        <p class="metric-sub">${stats.users - stats.activeUsers} inactive · ${stats.users} registered</p>
-      </div>
-      <div class="metric-card">
-        <div class="metric-header">
-          <span>AI Diagnostic Accuracy</span>
-          <span class="pill pill-stable">STABLE</span>
-        </div>
-        <div class="metric-value">${accuracy}%</div>
-        <div class="progress-bar"><span style="width:${accuracy}%"></span></div>
-        <p class="metric-sub">Based on successful API completions</p>
-      </div>
-      <div class="metric-card">
-        <div class="metric-header">
-          <span>Points in Circulation</span>
-          <span class="pill pill-optimal">OPTIMAL</span>
-        </div>
-        <div class="metric-value">${stats.totalPoints.toLocaleString()}</div>
-        <p class="metric-sub">${stats.pointsDebitedToday} pts debited today · ${stats.usageToday} ops</p>
-      </div>
-    </div>
-
-    <div class="dashboard-mid">
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h3>AI Consultation Activity</h3>
-            <p>Real-time trend analysis of automated diagnostic reports</p>
-          </div>
-        </div>
-        <div class="chart-toggle">
-          <button type="button" class="active">Real-time</button>
-          <button type="button">History</button>
-        </div>
-        <div class="bar-chart">${buildBarChart(topFeatures, stats.usageToday)}</div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h3>Node Topology</h3></div>
-        <div class="topology">
-          <div class="topology-ring">
-            <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(59,130,246,0.3)" stroke-width="1"/><line x1="50" y1="10" x2="50" y2="50" stroke="rgba(139,92,246,0.4)"/><line x1="50" y1="50" x2="85" y2="35" stroke="rgba(139,92,246,0.3)"/></svg>
-            <span class="node"></span><span class="node"></span><span class="node"></span><span class="node"></span><span class="node"></span><span class="node"></span>
-            <span class="node center"></span>
-          </div>
-          <div class="stream-item"><span class="stream-dot green"></span> Data Stream 01 — Active</div>
-          <div class="stream-item"><span class="stream-dot blue"></span> Core Neural Sync — Syncing</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-head">
-        <div><h3>System Critical Events</h3><p>Recent usage & point alerts</p></div>
-        <button type="button" class="panel-link" data-goto="analytics">View All Logs →</button>
-      </div>
-      <div class="event-list">
-        ${renderEvents(recentUsage, stats)}
-      </div>
-    </div>`;
-
-  el.querySelector('[data-goto="analytics"]')?.addEventListener('click', () => showPage('analytics'));
-  el.querySelectorAll('[data-goto-users]').forEach((b) => b.addEventListener('click', () => showPage('users')));
-  el.querySelectorAll('[data-goto-analytics]').forEach((b) => b.addEventListener('click', () => showPage('analytics')));
-  }, loadDashboard);
-}
+// The Dashboard page (3D) lives in dashboard3d.js and sets window.loadDashboard.
 
 function renderEvents(recentUsage, stats) {
   const items = [];

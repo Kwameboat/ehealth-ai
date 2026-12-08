@@ -1,0 +1,659 @@
+/* Admin → Dashboard with interactive 3D charts (three.js r128, served from /admin/vendor).
+ * Every number and bar comes from /admin/api/dashboard. Without WebGL the same
+ * numbers are shown as flat charts. */
+(function () {
+  const C = { cyan: 0x4cd7f6, blue: 0x4d8eff, violet: 0xa078ff, green: 0x34d399, amber: 0xfbbf24, grid: 0x2d3449, gridDim: 0x171f33 };
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const TILT_KEY = 'ehealth_admin_tilt';
+  let scenes = []; // { renderer, alive } of the current render
+  let webglOk = null;
+
+  const esc = (s) => escapeHtml(s == null ? '' : String(s));
+  const fmt = (n) => Number(n || 0).toLocaleString();
+
+  function hasWebGL() {
+    if (webglOk !== null) return webglOk;
+    try {
+      const c = document.createElement('canvas');
+      webglOk = Boolean(window.THREE && (c.getContext('webgl2') || c.getContext('webgl')));
+    } catch {
+      webglOk = false;
+    }
+    return webglOk;
+  }
+
+  function disposeScenes() {
+    scenes.forEach((s) => {
+      s.alive = false;
+      try {
+        s.renderer.dispose();
+        s.renderer.forceContextLoss?.();
+      } catch {
+        /* ignore */
+      }
+    });
+    scenes = [];
+  }
+
+  /** Shared setup: renderer sized to its box, drag-to-orbit, render loop that sleeps when hidden. */
+  function makeScene(canvas, { fov = 42, cam = [0, 1, 5], look = [0, 0, 0], autoSpin = 0, dragX = 0.01, dragY = 0.008, limitX = 0.8 } = {}) {
+    const box = canvas.parentElement;
+    const w = Math.max(box.clientWidth, 10);
+    const h = Math.max(box.clientHeight, 10);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(fov, w / h, 0.1, 100);
+    camera.position.set(...cam);
+    camera.lookAt(...look);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h, false);
+    scene.add(new THREE.AmbientLight(0xd8e2ff, 0.7));
+    const key = new THREE.DirectionalLight(C.cyan, 1.2);
+    key.position.set(4, 7, 5);
+    scene.add(key);
+    const rim = new THREE.PointLight(C.violet, 1.1, 18);
+    rim.position.set(-4, 3, -3);
+    scene.add(rim);
+    const root = new THREE.Group();
+    scene.add(root);
+
+    const state = { renderer, alive: true, rotY: 0, rotX: 0.12, dragging: false, onFrame: null, camera, scene, root, spinBoost: 0 };
+    let lx = 0;
+    let ly = 0;
+    canvas.addEventListener('pointerdown', (e) => {
+      state.dragging = true;
+      lx = e.clientX;
+      ly = e.clientY;
+      canvas.setPointerCapture?.(e.pointerId);
+    });
+    canvas.addEventListener('pointerup', () => {
+      state.dragging = false;
+    });
+    canvas.addEventListener('pointercancel', () => {
+      state.dragging = false;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!state.dragging) return;
+      state.rotY += (e.clientX - lx) * dragX;
+      state.rotX = Math.max(-limitX, Math.min(limitX, state.rotX + (e.clientY - ly) * dragY));
+      lx = e.clientX;
+      ly = e.clientY;
+    });
+
+    const resize = () => {
+      const nw = Math.max(box.clientWidth, 10);
+      const nh = Math.max(box.clientHeight, 10);
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh, false);
+    };
+    const ro = window.ResizeObserver ? new ResizeObserver(resize) : null;
+    ro?.observe(box);
+
+    function loop(t) {
+      if (!state.alive) {
+        ro?.disconnect();
+        return;
+      }
+      requestAnimationFrame(loop);
+      if (document.hidden || canvas.offsetParent === null) return; // page not on screen
+      if (!state.dragging && !reduceMotion) state.rotY += autoSpin + state.spinBoost;
+      state.spinBoost *= 0.94;
+      root.rotation.y += (state.rotY - root.rotation.y) * 0.12;
+      root.rotation.x += (state.rotX - root.rotation.x) * 0.12;
+      state.onFrame?.(reduceMotion ? 0 : t);
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(loop);
+    scenes.push(state);
+    return state;
+  }
+
+  function pointer(canvas, e) {
+    const r = canvas.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  // ---------- KPI mini scenes ----------
+
+  function patientsScene(canvas, data, hud) {
+    const s = makeScene(canvas, { cam: [0, 0.9, 4.2], autoSpin: 0.01, dragX: 0.015, dragY: 0.012 });
+    const n = Math.max(1, Math.min(6, data.stats.activeUsers || 1));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.025, 8, 48), new THREE.MeshBasicMaterial({ color: C.green, transparent: true, opacity: 0.5 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.55;
+    s.root.add(ring);
+    const head = new THREE.SphereGeometry(0.22, 16, 16);
+    const body = new THREE.CylinderGeometry(0.16, 0.26, 0.58, 16);
+    const figs = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const mat = new THREE.MeshStandardMaterial({ color: i === 0 ? C.cyan : C.blue, emissive: 0x002e6a, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.2 });
+      const g = new THREE.Group();
+      const hm = new THREE.Mesh(head, mat);
+      hm.position.y = 0.36;
+      const bm = new THREE.Mesh(body, mat);
+      bm.position.y = -0.12;
+      g.add(hm, bm);
+      g.position.set(Math.cos(a) * 0.92, 0, Math.sin(a) * 0.92);
+      s.root.add(g);
+      figs.push(g);
+    }
+    canvas.addEventListener('click', () => {
+      s.spinBoost = 0.25;
+      hud.textContent = `${fmt(data.stats.users)} registered · ${fmt(data.growth?.newUsers7d)} new this week`;
+    });
+    s.onFrame = (t) => figs.forEach((f, i) => (f.position.y = Math.sin(t * 0.003 + i * 2.1) * 0.12));
+  }
+
+  function successScene(canvas, rate, hud) {
+    const s = makeScene(canvas, { cam: [0, 0.9, 4.2], autoSpin: 0.01, dragX: 0.015, dragY: 0.012 });
+    const frac = rate == null ? 0.02 : Math.max(0.02, rate / 100);
+    const track = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 64), new THREE.MeshBasicMaterial({ color: C.grid }));
+    s.root.add(track);
+    const arc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.14, 16, 64, Math.PI * 2 * frac),
+      new THREE.MeshStandardMaterial({ color: C.cyan, emissive: 0x03b5d3, emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.35 })
+    );
+    s.root.add(arc);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshStandardMaterial({ color: C.green, emissive: 0x064e3b, emissiveIntensity: 0.6, wireframe: true }));
+    s.root.add(core);
+    let pulse = 1;
+    canvas.addEventListener('click', () => {
+      s.spinBoost = 0.25;
+      pulse = 1.28;
+      hud.textContent = rate == null ? 'No AI requests yet' : `${rate}% of AI requests completed`;
+    });
+    s.onFrame = () => {
+      core.rotation.y -= 0.025;
+      core.rotation.x += 0.015;
+      pulse += (1 - pulse) * 0.1;
+      core.scale.setScalar(pulse);
+    };
+  }
+
+  function pointsScene(canvas, data, hud) {
+    const s = makeScene(canvas, { cam: [0, 0.9, 4.2], autoSpin: 0.01, dragX: 0.015, dragY: 0.012 });
+    const geo = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 8);
+    const coins = [C.violet, C.cyan, C.blue].map((color, i) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, emissive: 0x23005c, emissiveIntensity: 0.45, roughness: 0.22, metalness: 0.55 }));
+      m.position.set((i - 1) * 0.72, (i - 1) * 0.25, i === 1 ? 0.35 : -0.2);
+      m.rotation.x = Math.PI / 2.4;
+      s.root.add(m);
+      return m;
+    });
+    canvas.addEventListener('click', () => {
+      s.spinBoost = 0.28;
+      hud.textContent = `${fmt(data.stats.pointsDebitedToday)} pts spent today`;
+    });
+    s.onFrame = (t) =>
+      coins.forEach((c, i) => {
+        c.rotation.z = t * 0.002 + i;
+        c.position.y = (i - 1) * 0.22 + Math.sin(t * 0.003 + i * 1.6) * 0.12;
+      });
+  }
+
+  // ---------- Activity bars ----------
+
+  function seriesFor(data, mode) {
+    if (mode === 'days') {
+      return (data.series?.days || []).map((d) => ({
+        count: d.count,
+        label: new Date(d.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+        long: new Date(d.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }),
+      }));
+    }
+    // 24 hours → 12 bars of 2 hours
+    const h = data.series?.hours || [];
+    const out = [];
+    for (let i = 0; i < h.length; i += 2) {
+      const start = new Date(h[i].at);
+      const t = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      const short = start.toLocaleTimeString(undefined, { hour: 'numeric' });
+      out.push({ count: h[i].count + (h[i + 1]?.count || 0), label: short, long: `${t} – ${new Date(start.getTime() + 2 * 3600 * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` });
+    }
+    return out;
+  }
+
+  function peakText(series, mode) {
+    if (!series.length) return 'No data yet';
+    const max = Math.max(...series.map((s) => s.count));
+    if (!max) return mode === 'days' ? 'No AI requests in 14 days' : 'No AI requests in 24 hours';
+    const p = series.find((s) => s.count === max);
+    return `Peak: ${fmt(max)} request${max === 1 ? '' : 's'} · ${p.long}`;
+  }
+
+  function axisHtml(series) {
+    const step = series.length > 8 ? 2 : 1;
+    return series.map((s, i) => `<span>${i % step === 0 ? esc(s.label) : ''}</span>`).join('');
+  }
+
+  function activityScene(canvas, data, hudText, axis) {
+    const s = makeScene(canvas, { cam: [0, 3.6, 8.4], look: [0, 0.8, 0], dragX: 0.008, dragY: 0.006, limitX: 0.45 });
+    s.rotY = -0.18;
+    s.rotX = 0.08;
+    const grid = new THREE.GridHelper(13, 14, C.grid, C.gridDim);
+    s.root.add(grid);
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    let bars = [];
+    let mode = 'hours';
+    let series = [];
+
+    function build() {
+      bars.forEach((b) => s.root.remove(b));
+      series = seriesFor(data, mode);
+      const n = series.length || 1;
+      const width = 11;
+      const gap = width / n;
+      const max = Math.max(1, ...series.map((x) => x.count));
+      bars = series.map((d, i) => {
+        const isPeak = d.count === max && d.count > 0;
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: isPeak ? C.cyan : C.blue,
+          emissive: isPeak ? 0x03b5d3 : 0x002e6a,
+          emissiveIntensity: 0.35,
+          roughness: 0.25,
+          metalness: 0.15,
+          transparent: true,
+          opacity: 0.92,
+        });
+        const m = new THREE.Mesh(geo, mat);
+        m.scale.set(gap * 0.62, 0.02, 0.75);
+        m.position.x = (i - (n - 1) / 2) * gap;
+        m.userData = { target: d.count ? 0.15 + (d.count / max) * 2.9 : 0.04, d, isPeak };
+        s.root.add(m);
+        return m;
+      });
+      hudText.textContent = peakText(series, mode);
+      axis.innerHTML = axisHtml(series);
+      axis.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+    }
+    build();
+
+    const ray = new THREE.Raycaster();
+    canvas.addEventListener('pointermove', (e) => {
+      ray.setFromCamera(pointer(canvas, e), s.camera);
+      const hit = ray.intersectObjects(bars)[0]?.object;
+      bars.forEach((b) => (b.material.emissiveIntensity = b === hit ? 0.9 : 0.35));
+      hudText.textContent = hit ? `${fmt(hit.userData.d.count)} request${hit.userData.d.count === 1 ? '' : 's'} · ${hit.userData.d.long}` : peakText(series, mode);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      bars.forEach((b) => (b.material.emissiveIntensity = 0.35));
+      hudText.textContent = peakText(series, mode);
+    });
+    s.onFrame = (t) =>
+      bars.forEach((b, i) => {
+        const target = b.userData.target + (b.userData.d.count ? Math.sin(t * 0.002 + i) * 0.03 : 0);
+        b.scale.y += (target - b.scale.y) * 0.12;
+        b.position.y = b.scale.y / 2;
+      });
+    return {
+      setMode(m) {
+        mode = m;
+        build();
+      },
+      reset() {
+        s.rotY = -0.18;
+        s.rotX = 0.08;
+      },
+    };
+  }
+
+  // ---------- Feature topology ----------
+
+  function topologyScene(canvas, data, nameEl, hintEl) {
+    const s = makeScene(canvas, { fov: 45, cam: [0, 1.4, 5.8], autoSpin: 0.003, limitX: 0.8 });
+    s.rotX = 0.15;
+    const feats = (data.topFeatures || []).slice(0, 6);
+    const quality = new Map((data.quality?.byFeature || []).map((f) => [f.feature, f]));
+    const total = feats.reduce((a, f) => a + f.count, 0);
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.62, 1),
+      new THREE.MeshStandardMaterial({ color: C.violet, emissive: 0x3c0091, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.4, flatShading: true })
+    );
+    core.userData = { name: 'AI assistant', hint: `${fmt(total)} completed requests` };
+    s.root.add(core);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x424754, transparent: true, opacity: 0.6 });
+    const r1 = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.015, 8, 64), ringMat);
+    r1.rotation.x = Math.PI / 2.2;
+    const r2 = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.015, 8, 64), ringMat);
+    r2.rotation.x = -Math.PI / 3;
+    r2.rotation.y = Math.PI / 5;
+    s.root.add(r1, r2);
+    const maxC = Math.max(1, ...feats.map((f) => f.count));
+    const lineMat = new THREE.LineBasicMaterial({ color: C.blue, transparent: true, opacity: 0.45 });
+    const sats = feats.map((f, i) => {
+      const a = (i / Math.max(feats.length, 1)) * Math.PI * 2;
+      const size = 0.12 + (f.count / maxC) * 0.16;
+      const q = quality.get(f.feature_key);
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(size, 16, 16),
+        new THREE.MeshStandardMaterial({ color: i === 0 ? C.green : C.cyan, emissive: i === 0 ? 0x064e3b : 0x003640, emissiveIntensity: 0.6, roughness: 0.2 })
+      );
+      const y = i % 2 ? -0.35 : 0.35;
+      m.position.set(Math.cos(a) * 1.9, y, Math.sin(a) * 1.9);
+      m.userData = {
+        name: f.name || f.feature_key,
+        hint: `${fmt(f.count)} requests${q?.successRate != null ? ` · ${q.successRate}% ok` : ''}`,
+        a,
+        y,
+      };
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), m.position.clone()]), lineMat);
+      m.userData.line = line;
+      s.root.add(m, line);
+      return m;
+    });
+    nameEl.textContent = feats.length ? `AI assistant · ${feats.length} feature${feats.length === 1 ? '' : 's'} in use` : 'No AI requests yet';
+    const ray = new THREE.Raycaster();
+    canvas.addEventListener('click', (e) => {
+      ray.setFromCamera(pointer(canvas, e), s.camera);
+      const hit = ray.intersectObjects([core, ...sats])[0]?.object;
+      if (hit) {
+        nameEl.textContent = hit.userData.name;
+        hintEl.textContent = hit.userData.hint;
+      }
+    });
+    s.onFrame = (t) => {
+      core.rotation.y -= 0.008;
+      core.rotation.x += 0.004;
+      sats.forEach((m, i) => {
+        const a = m.userData.a + t * 0.00035;
+        m.position.set(Math.cos(a) * 1.9, m.userData.y + Math.sin(t * 0.002 + i) * 0.12, Math.sin(a) * 1.9);
+        const p = m.userData.line.geometry.attributes.position;
+        p.setXYZ(1, m.position.x, m.position.y, m.position.z);
+        p.needsUpdate = true;
+      });
+    };
+  }
+
+  // ---------- Success-by-feature model ----------
+
+  function modelScene(canvas, layers, hud, buttons, controls) {
+    const s = makeScene(canvas, { fov: 44, cam: [0, 1.8, 7.2], autoSpin: 0.0025, dragX: 0.009, dragY: 0.007, limitX: 0.7 });
+    s.rotY = 0.25;
+    const colors = [C.cyan, C.blue, C.violet];
+    const xs = layers.length === 1 ? [0] : layers.length === 2 ? [-1.4, 1.4] : [-2.4, 0, 2.4];
+    const maxT = Math.max(1, ...layers.map((l) => l.total));
+    const nodeGeo = new THREE.SphereGeometry(0.16, 16, 16);
+    const groups = layers.map(() => []);
+    const all = [];
+    layers.forEach((l, li) => {
+      const frame = new THREE.Mesh(new THREE.RingGeometry(1.55, 1.6, 40), new THREE.MeshBasicMaterial({ color: colors[li], transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
+      frame.position.x = xs[li];
+      frame.rotation.y = Math.PI / 2;
+      s.root.add(frame);
+      const count = 4 + Math.round((l.total / maxT) * 6);
+      const okCount = Math.round(count * ((l.successRate ?? 0) / 100));
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const r = i % 2 ? 0.7 : 1.25;
+        const ok = i < okCount;
+        const m = new THREE.Mesh(
+          nodeGeo,
+          new THREE.MeshStandardMaterial({ color: ok ? colors[li] : 0xffb4ab, emissive: ok ? colors[li] : 0x93000a, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.3 })
+        );
+        m.position.set(xs[li], Math.sin(a) * r, Math.cos(a) * r);
+        m.userData = { layer: li, baseY: m.position.y };
+        s.root.add(m);
+        groups[li].push(m);
+        all.push(m);
+      }
+    });
+    for (let l = 0; l < groups.length - 1; l++) {
+      groups[l].forEach((a, i) =>
+        groups[l + 1].forEach((b, j) => {
+          if ((i + j) % 2) return;
+          const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([a.position.clone(), b.position.clone()]),
+            new THREE.LineBasicMaterial({ color: l === 0 ? C.cyan : C.violet, transparent: true, opacity: 0.3 })
+          );
+          s.root.add(line);
+        })
+      );
+    }
+    let zoom = 7.2;
+    const allText = hud.textContent;
+    function focus(li) {
+      all.forEach((n) => {
+        n.material.emissiveIntensity = n.userData.layer === li ? 0.95 : 0.2;
+        n.scale.setScalar(n.userData.layer === li ? 1.35 : 0.9);
+      });
+      const l = layers[li];
+      hud.textContent = `${l.name} · ${l.successRate}% completed · ${fmt(l.total)} requests`;
+      s.rotY = (li - (layers.length - 1) / 2) * -0.45;
+      buttons.forEach((b) => b.classList.toggle('on', Number(b.dataset.layer) === li));
+    }
+    const ray = new THREE.Raycaster();
+    canvas.addEventListener('click', (e) => {
+      ray.setFromCamera(pointer(canvas, e), s.camera);
+      const hit = ray.intersectObjects(all)[0]?.object;
+      if (hit) focus(hit.userData.layer);
+    });
+    buttons.forEach((b) => (b.onclick = () => focus(Number(b.dataset.layer))));
+    controls.zoomIn.onclick = () => (zoom = Math.max(4.5, zoom - 0.9));
+    controls.zoomOut.onclick = () => (zoom = Math.min(10.5, zoom + 0.9));
+    controls.reset.onclick = () => {
+      s.rotY = 0.25;
+      s.rotX = 0.12;
+      zoom = 7.2;
+      all.forEach((n) => {
+        n.material.emissiveIntensity = 0.45;
+        n.scale.setScalar(1);
+      });
+      hud.textContent = allText;
+      buttons.forEach((b) => b.classList.remove('on'));
+    };
+    s.onFrame = (t) => {
+      s.camera.position.z += (zoom - s.camera.position.z) * 0.12;
+      all.forEach((n, i) => (n.position.y = n.userData.baseY + Math.sin(t * 0.0025 + i) * 0.06));
+    };
+  }
+
+  // ---------- Page ----------
+
+  function badge(text, tone = 'ok') {
+    return `<span class="d3-badge d3-badge-${tone}">${esc(text)}</span>`;
+  }
+
+  function flatBars(series) {
+    const max = Math.max(1, ...series.map((s) => s.count));
+    return `<div class="d3-flat">${series
+      .map((s) => `<div title="${esc(s.long)}: ${s.count}"><span style="height:${Math.max(2, (s.count / max) * 100)}%"></span></div>`)
+      .join('')}</div>`;
+  }
+
+  window.loadDashboard = async function loadDashboard() {
+    const el = document.getElementById('page-dashboard');
+    await runPage(
+      el,
+      'Loading clinical data…',
+      async () => {
+        const data = await api('/dashboard', {}, 0, { timeoutMs: 8000 });
+        disposeScenes();
+        const { stats } = data;
+        const q = data.quality || {};
+        const rate = q.successRate;
+        const g = data.growth || {};
+        const gl = hasWebGL();
+        const tilt = localStorage.getItem(TILT_KEY) !== 'off' && !reduceMotion;
+        const rateTone = rate == null ? 'muted' : rate >= 95 ? 'ok' : rate >= 85 ? 'warn' : 'bad';
+        const rateLabel = rate == null ? 'NO DATA' : rate >= 95 ? 'STABLE' : rate >= 85 ? 'WATCH' : 'LOW';
+        const layers = (q.byFeature || []).filter((f) => f.total > 0).slice(0, 3);
+        const canvas = (id, hud) =>
+          gl ? `<canvas id="${id}"></canvas>` : `<div class="d3-nogl">${hud || '3D view needs WebGL'}</div>`;
+
+        el.innerHTML = `
+          ${data.stale ? '<p class="muted" style="margin-bottom:12px">Showing cached data — the database is catching up.</p>' : ''}
+          <div class="d3-toolbar">
+            <span class="muted">Drag any 3D view to turn it. Click shapes for details.</span>
+            ${gl && !reduceMotion ? `<button type="button" class="d3-chip" id="d3-tilt">3D tilt: ${tilt ? 'ON' : 'OFF'}</button>` : ''}
+          </div>
+          <section class="d3-kpis ${tilt ? 'd3-tilt-on' : ''}">
+            <article class="d3-card d3-tilt">
+              <header><h3>Total Active Patients</h3><span class="d3-ico">👥</span></header>
+              <div class="d3-kpi">
+                <div>
+                  <div class="d3-num">${fmt(stats.activeUsers)} ${g.newUsers7d ? badge(`+${fmt(g.newUsers7d)} this week`) : ''}</div>
+                  <span class="d3-hud-text" id="d3-hud-patients">${gl ? 'Drag or click the figures' : ''}</span>
+                </div>
+                <div class="d3-mini">${canvas('d3-patients')}</div>
+              </div>
+              <p class="muted">${fmt(stats.users - stats.activeUsers)} inactive · ${fmt(stats.users)} registered</p>
+            </article>
+            <article class="d3-card d3-tilt">
+              <header><h3>AI Success Rate</h3>${badge(rateLabel, rateTone)}</header>
+              <div class="d3-kpi">
+                <div style="flex:1;min-width:0">
+                  <div class="d3-num">${rate == null ? '—' : `${rate}%`}</div>
+                  <div class="d3-progress"><span style="width:${rate || 0}%"></span></div>
+                  <span class="d3-hud-text" id="d3-hud-success">${gl ? 'Click to check' : ''}</span>
+                </div>
+                <div class="d3-mini">${canvas('d3-success')}</div>
+              </div>
+              <p class="muted">Share of ${fmt(q.total30d)} AI requests in 30 days that completed</p>
+            </article>
+            <article class="d3-card d3-tilt">
+              <header><h3>Points in Circulation</h3>${badge(stats.totalPoints > 0 ? 'ACTIVE' : 'EMPTY', stats.totalPoints > 0 ? 'ok' : 'muted')}</header>
+              <div class="d3-kpi">
+                <div>
+                  <div class="d3-num">${fmt(stats.totalPoints)}</div>
+                  <span class="d3-hud-text" id="d3-hud-points">${gl ? 'Click to spin the tokens' : ''}</span>
+                </div>
+                <div class="d3-mini">${canvas('d3-points')}</div>
+              </div>
+              <p class="muted">${fmt(stats.pointsDebitedToday)} pts spent today · ${fmt(stats.usageToday)} AI requests</p>
+            </article>
+          </section>
+
+          <section class="d3-row">
+            <article class="d3-card d3-wide">
+              <header>
+                <div><h3>AI Consultation Activity</h3><p class="muted">AI requests from the app${gl ? ' · drag to turn the bars' : ''}</p></div>
+                <div class="d3-tabs" role="tablist" aria-label="Time range">
+                  <button type="button" role="tab" aria-selected="true" data-mode="hours" class="on">Last 24 hours</button>
+                  <button type="button" role="tab" aria-selected="false" data-mode="days">Last 14 days</button>
+                </div>
+              </header>
+              <div class="d3-stage d3-stage-lg">
+                ${gl ? '<canvas id="d3-activity"></canvas>' : `<div id="d3-flat-wrap">${flatBars(seriesFor(data, 'hours'))}</div>`}
+                <div class="d3-hud d3-hud-tl"><span class="d3-dot"></span><span id="d3-activity-hud">${esc(peakText(seriesFor(data, 'hours'), 'hours'))}</span></div>
+                ${gl ? '<button type="button" class="d3-chip d3-hud-tr" id="d3-activity-reset">Reset 3D</button>' : ''}
+              </div>
+              <div class="d3-axis" id="d3-axis">${axisHtml(seriesFor(data, 'hours'))}</div>
+            </article>
+            <article class="d3-card d3-narrow">
+              <header><h3>Feature Topology</h3><span class="d3-chip d3-chip-violet">${gl ? 'Interactive 3D' : 'Features'}</span></header>
+              <div class="d3-stage">
+                ${canvas('d3-topology')}
+                <div class="d3-hud d3-hud-bottom"><span id="d3-topo-name">${(data.topFeatures || []).length ? 'AI assistant' : 'No AI requests yet'}</span><span id="d3-topo-hint" class="d3-cyan">${gl ? 'Click a node' : ''}</span></div>
+              </div>
+              <div class="d3-status">
+                <div><span class="d3-dot ${stats.usageToday ? 'd3-dot-green' : ''}"></span> AI requests today <strong>${fmt(stats.usageToday)}</strong></div>
+                <div><span class="d3-dot d3-dot-blue"></span> Completed (30 days) <strong>${rate == null ? '—' : `${rate}%`}</strong></div>
+              </div>
+            </article>
+          </section>
+
+          <section class="d3-card">
+            <header>
+              <div>
+                <h3>AI Success by Feature — 3D Model ${rate != null ? badge(`${rate}% ${rateLabel}`, rateTone) : ''}</h3>
+                <p class="muted">Each ring is one of your busiest AI features; red nodes are the share of requests that did not complete (last 30 days).</p>
+              </div>
+              ${gl && layers.length ? `<div class="d3-ctrls"><button type="button" class="d3-chip" id="d3-zin">+ Zoom</button><button type="button" class="d3-chip" id="d3-zout">− Zoom</button><button type="button" class="d3-chip d3-cyan" id="d3-zreset">Reset 3D</button></div>` : ''}
+            </header>
+            ${
+              layers.length
+                ? `<div class="d3-model">
+                    <div class="d3-stage d3-stage-xl">
+                      ${canvas('d3-model')}
+                      <div class="d3-hud d3-hud-tl"><span class="d3-dot"></span><span id="d3-model-hud">All features · ${rate}% completed</span></div>
+                    </div>
+                    <div class="d3-side">
+                      <span class="d3-label">Busiest features</span>
+                      ${layers
+                        .map(
+                          (l, i) => `<button type="button" class="d3-layer" data-layer="${i}"><span>${esc(l.name)}<small>${fmt(l.total)} requests</small></span><strong class="d3-tone-${i}">${l.successRate}%</strong></button>`
+                        )
+                        .join('')}
+                      <p class="muted" style="font-size:0.78rem;margin-top:auto">Requests refused because a patient had no points are not counted as failures.</p>
+                    </div>
+                  </div>`
+                : '<p class="muted" style="padding:24px 0">No AI requests in the last 30 days yet. This model fills in as patients use the app.</p>'
+            }
+          </section>
+
+          <section class="d3-card">
+            <header>
+              <div><h3>System Critical Events</h3><p class="muted">Recent usage & point alerts</p></div>
+              ${canAccess('analytics') ? '<button type="button" class="d3-chip" data-goto="analytics">View All Logs</button>' : ''}
+            </header>
+            <div class="event-list">${renderEvents(data.recentUsage || [], stats)}</div>
+          </section>`;
+
+        el.querySelector('[data-goto="analytics"]')?.addEventListener('click', () => showPage('analytics'));
+        el.querySelectorAll('[data-goto-users]').forEach((b) => b.addEventListener('click', () => showPage('users')));
+        el.querySelectorAll('[data-goto-analytics]').forEach((b) => b.addEventListener('click', () => showPage('analytics')));
+
+        // Card tilt
+        el.querySelectorAll('.d3-tilt').forEach((card) => {
+          card.addEventListener('mousemove', (e) => {
+            if (!el.querySelector('.d3-kpis.d3-tilt-on')) return;
+            const r = card.getBoundingClientRect();
+            const x = (e.clientX - r.left) / r.width - 0.5;
+            const y = (e.clientY - r.top) / r.height - 0.5;
+            card.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) translateZ(6px)`;
+          });
+          card.addEventListener('mouseleave', () => (card.style.transform = ''));
+        });
+        el.querySelector('#d3-tilt')?.addEventListener('click', (e) => {
+          const on = !el.querySelector('.d3-kpis').classList.toggle('d3-tilt-on') ? false : true;
+          localStorage.setItem(TILT_KEY, on ? 'on' : 'off');
+          e.target.textContent = `3D tilt: ${on ? 'ON' : 'OFF'}`;
+          if (!on) el.querySelectorAll('.d3-tilt').forEach((c) => (c.style.transform = ''));
+        });
+
+        // Tabs (work with or without WebGL)
+        let activity = null;
+        el.querySelectorAll('.d3-tabs button').forEach((b) => {
+          b.onclick = () => {
+            el.querySelectorAll('.d3-tabs button').forEach((x) => {
+              x.classList.toggle('on', x === b);
+              x.setAttribute('aria-selected', String(x === b));
+            });
+            if (activity) activity.setMode(b.dataset.mode);
+            else {
+              const ser = seriesFor(data, b.dataset.mode);
+              el.querySelector('#d3-flat-wrap').innerHTML = flatBars(ser);
+              el.querySelector('#d3-axis').innerHTML = axisHtml(ser);
+              el.querySelector('#d3-activity-hud').textContent = peakText(ser, b.dataset.mode);
+            }
+          };
+        });
+
+        if (!gl) return;
+        try {
+          patientsScene(el.querySelector('#d3-patients'), data, el.querySelector('#d3-hud-patients'));
+          successScene(el.querySelector('#d3-success'), rate, el.querySelector('#d3-hud-success'));
+          pointsScene(el.querySelector('#d3-points'), data, el.querySelector('#d3-hud-points'));
+          activity = activityScene(el.querySelector('#d3-activity'), data, el.querySelector('#d3-activity-hud'), el.querySelector('#d3-axis'));
+          el.querySelector('#d3-activity-reset').onclick = () => activity.reset();
+          topologyScene(el.querySelector('#d3-topology'), data, el.querySelector('#d3-topo-name'), el.querySelector('#d3-topo-hint'));
+          if (layers.length) {
+            modelScene(el.querySelector('#d3-model'), layers, el.querySelector('#d3-model-hud'), [...el.querySelectorAll('.d3-layer')], {
+              zoomIn: el.querySelector('#d3-zin'),
+              zoomOut: el.querySelector('#d3-zout'),
+              reset: el.querySelector('#d3-zreset'),
+            });
+          }
+        } catch (err) {
+          console.warn('3D dashboard unavailable:', err);
+          webglOk = false;
+          disposeScenes();
+          window.loadDashboard();
+        }
+      },
+      window.loadDashboard
+    );
+  };
+})();
