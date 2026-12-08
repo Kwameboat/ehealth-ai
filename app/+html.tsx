@@ -56,16 +56,26 @@ const iconFontFaces = `
 `;
 
 const bootLoaderCss = `
-#eh-boot{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:#F8FAFC;transition:opacity .35s ease}
+#eh-boot{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#F8FAFC;transition:opacity .35s ease}
 #eh-boot.eh-done{opacity:0;pointer-events:none}
-#eh-boot .eh-ring{position:relative;width:93px;height:93px;display:flex;align-items:center;justify-content:center}
-#eh-boot .eh-ring:before,#eh-boot .eh-ring:after{content:'';position:absolute;inset:0;border-radius:50%;border:4px solid rgba(0,82,212,.13)}
-#eh-boot .eh-ring:after{border-color:transparent;border-top-color:#0052D4;border-right-color:rgba(0,82,212,.53);animation:eh-spin 1.1s linear infinite}
-#eh-boot img{width:64px;height:64px;object-fit:contain;animation:eh-beat 1.1s ease-in-out infinite}
+#eh-boot .eh-ring{position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center}
+#eh-boot .eh-ring:before,#eh-boot .eh-ring:after{content:'';position:absolute;inset:0;border-radius:50%;border:4px solid rgba(0,82,212,.10)}
+#eh-boot .eh-ring:after{border-color:transparent;border-top-color:#14B8A6;border-right-color:#0052D4;animation:eh-spin 1.1s linear infinite}
+#eh-boot .eh-wave,#eh-boot .eh-glow{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%}
+#eh-boot .eh-wave{border:2.5px solid #14B8A6;opacity:0;animation:eh-wave 1.1s cubic-bezier(.2,.7,.3,1) infinite}
+#eh-boot .eh-wave.eh-w2{border-color:#0052D4;animation-delay:.24s}
+#eh-boot .eh-glow{width:58px;height:58px;margin:-29px 0 0 -29px;background:rgba(20,184,166,.2);animation:eh-glow 1.1s ease-in-out infinite}
+#eh-boot img{position:relative;width:64px;height:64px;object-fit:contain;animation:eh-beat 1.1s ease-in-out infinite}
+#eh-boot .eh-txt{margin-top:18px;font:600 14px/1 system-ui,-apple-system,'Segoe UI',sans-serif;color:#64748B;letter-spacing:.2px}
+#eh-boot .eh-txt i{font-style:normal;animation:eh-dot 1.5s infinite}
+#eh-boot .eh-txt i:nth-child(2){animation-delay:.25s}#eh-boot .eh-txt i:nth-child(3){animation-delay:.5s}
 @keyframes eh-spin{to{transform:rotate(360deg)}}
-@keyframes eh-beat{0%{transform:scale(1)}13%{transform:scale(1.14)}24%{transform:scale(1.05)}36%{transform:scale(1.11)}66%,100%{transform:scale(1)}}
-@media (prefers-color-scheme: dark){#eh-boot{background:#0B1220}}
-@media (prefers-reduced-motion: reduce){#eh-boot img,#eh-boot .eh-ring:after{animation-duration:3s}}
+@keyframes eh-beat{0%{transform:scale(1)}12%{transform:scale(1.18)}22%{transform:scale(1.05)}33%{transform:scale(1.15)}62%,100%{transform:scale(1)}}
+@keyframes eh-glow{0%,62%,100%{transform:scale(1);opacity:.35}12%,33%{transform:scale(1.25);opacity:.9}}
+@keyframes eh-wave{0%{transform:scale(.7);opacity:0}10%{opacity:.6}90%,100%{transform:scale(1.45);opacity:0}}
+@keyframes eh-dot{0%,20%{opacity:.15}50%,100%{opacity:1}}
+@media (prefers-color-scheme: dark){#eh-boot{background:#0B1220}#eh-boot .eh-txt{color:#94A3B8}}
+@media (prefers-reduced-motion: reduce){#eh-boot *{animation-duration:3s!important}}
 `;
 
 const bootLoaderJs = `
@@ -307,7 +317,15 @@ export default function Root({ children }: PropsWithChildren) {
         </noscript>
         <div id="eh-boot" aria-label="Loading eHealth AI" role="progressbar">
           <div className="eh-ring">
+            <span className="eh-glow" />
+            <span className="eh-wave" />
+            <span className="eh-wave eh-w2" />
             <img src="/ehealth-mark.png" alt="" />
+          </div>
+          <div className="eh-txt">
+            eHealth AI<i>.</i>
+            <i>.</i>
+            <i>.</i>
           </div>
         </div>
         <script dangerouslySetInnerHTML={{ __html: bootLoaderJs }} />
