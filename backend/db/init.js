@@ -661,6 +661,7 @@ async function initDatabase() {
     seedSettings();
     seedWhatsAppSettings();
     migrateAdminColumns(db);
+    require('../services/adminActivity').ensureActivityTable(db);
     seedAdmin();
     const { ensureAdminUser } = require('../services/adminUser');
     ensureAdminUser();

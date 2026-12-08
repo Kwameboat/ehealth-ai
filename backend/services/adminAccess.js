@@ -21,6 +21,7 @@ const MODULES = [
   { key: 'delivery', label: 'Medicine delivery', description: 'Delivery orders' },
   { key: 'whatsapp', label: 'WhatsApp', description: 'WhatsApp bot connection and messages' },
   { key: 'settings', label: 'Settings & API keys', description: 'AI, Paystack and voice keys, app settings' },
+  { key: 'activity', label: 'Activity log', description: 'See what every team member did, and when' },
 ];
 const MODULE_KEYS = MODULES.map((m) => m.key);
 const LEVELS = ['none', 'view', 'manage'];
@@ -98,7 +99,7 @@ function adminProfile(row) {
 }
 
 /** Requests every signed-in admin may make (their own account). */
-const SELF_PATHS = new Set(['/session', '/password']);
+const SELF_PATHS = new Set(['/session', '/password', '/logout']);
 
 const PREFIX_MODULES = [
   ['/admins', 'owner'],
@@ -118,6 +119,7 @@ const PREFIX_MODULES = [
   ['/home-visits', 'homevisits'],
   ['/whatsapp', 'whatsapp'],
   ['/integrations', 'settings'],
+  ['/activity', 'activity'],
 ];
 
 /** Which settings keys each module may change through PUT /settings. */

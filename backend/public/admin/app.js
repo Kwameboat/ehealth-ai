@@ -55,6 +55,7 @@ const PAGE_TITLES = {
   settings: 'Settings & API Keys',
   password: 'Change Password',
   team: 'Team & Access',
+  activity: 'Activity Log',
 };
 
 function getToken() {
@@ -90,6 +91,7 @@ const PAGE_MODULE = {
   settings: 'settings',
   password: null,
   team: 'owner',
+  activity: 'activity',
 };
 const PAGE_ORDER = Object.keys(PAGE_MODULE);
 const ACCESS_RANK = { none: 0, view: 1, manage: 2 };
@@ -339,9 +341,9 @@ function showPage(name) {
   else if (!document.getElementById(`page-${name}`) || !pageAllowed(name)) name = firstAllowedPage();
   const section = document.getElementById(`page-${name}`);
   const level = accessLevel(PAGE_MODULE[name]);
-  section.classList.toggle('readonly', level === 'view');
+  section.classList.toggle('readonly', level === 'view' && name !== 'activity');
   let banner = document.getElementById('readonly-banner');
-  if (level === 'view') {
+  if (level === 'view' && name !== 'activity') {
     if (!banner) {
       banner = document.createElement('div');
       banner.id = 'readonly-banner';
@@ -373,6 +375,7 @@ function showPage(name) {
     settings: loadSettings,
     password: () => (typeof window.loadPasswordPage === 'function' ? window.loadPasswordPage() : undefined),
     team: () => (typeof window.loadTeamPage === 'function' ? window.loadTeamPage() : undefined),
+    activity: () => (typeof window.loadActivityPage === 'function' ? window.loadActivityPage() : undefined),
   };
   if (loaders[name]) loaders[name]();
   setTimeout(() => applyReadonly(section), 0);
@@ -1090,6 +1093,8 @@ async function loadSettings() {
 
 // Event wiring
 document.getElementById('logout-btn').onclick = () => {
+  // Recorded in the activity log; sign out locally whatever the server says.
+  if (getToken()) api('/logout', { method: 'POST' }, 0, { silentAuth: true, timeoutMs: 4000 }).catch(() => {});
   clearSession();
   showLogin();
 };

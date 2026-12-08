@@ -329,7 +329,7 @@ if (webDistPath && fs.existsSync(webDistPath)) {
 }
 
 app.use('/admin/api', adminRoutes);
-app.use('/api/admin/whatsapp', requireAdminAuth, require('./services/adminAccess').requireModule('whatsapp'), whatsappAdminRouter);
+app.use('/api/admin/whatsapp', requireAdminAuth, require('./services/adminActivity').activityLogger, require('./services/adminAccess').requireModule('whatsapp'), whatsappAdminRouter);
 
 app.use('/api/auth', requireAppAuth, authRoutes);
 app.use('/api', requireAppAuth, userRoutes);
@@ -413,6 +413,13 @@ function onListen() {
   if (src.appApiSecret === 'generated' || src.jwtSecret === 'generated') {
     console.log('[secrets] APP_API_SECRET/JWT_SECRET not set — using generated secrets saved in the data volume.');
   }
+}
+
+// Keep the admin activity log to ADMIN_ACTIVITY_RETENTION_DAYS (default 365).
+{
+  const { pruneActivity } = require('./services/adminActivity');
+  setTimeout(pruneActivity, 60 * 1000).unref();
+  setInterval(pruneActivity, 24 * 3600 * 1000).unref();
 }
 
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {

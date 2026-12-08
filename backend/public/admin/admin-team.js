@@ -37,6 +37,7 @@
   function rowHtml(a) {
     const actions = [];
     actions.push(`<button type="button" class="panel-link tm-edit" data-id="${a.id}">Edit access</button>`);
+    actions.push(`<button type="button" class="panel-link tm-activity" data-id="${a.id}">Activity</button>`);
     if (!a.isYou) {
       actions.push(`<button type="button" class="panel-link tm-reset" data-id="${a.id}">Reset password</button>`);
       if (!a.isMain) {
@@ -333,6 +334,9 @@
         bindEditor(el);
         el.querySelector('#tm-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
+    });
+    el.querySelectorAll('.tm-activity').forEach((b) => {
+      b.onclick = () => window.showActivityFor && window.showActivityFor(b.dataset.id);
     });
     el.querySelectorAll('.tm-reset').forEach((b) => {
       b.onclick = async () => {

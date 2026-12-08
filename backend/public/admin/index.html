@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/admin/styles.css?v=11" />
+  <link rel="stylesheet" href="/admin/styles.css?v=12" />
   <style>.hidden{display:none!important}.login-view.hidden,.shell.hidden{display:none!important}</style>
   <script>
     // Always use www — bare domain 301 breaks POST /admin/api/login
@@ -102,7 +102,12 @@
           Settings & Keys
         </button>
         <button type="button" class="nav-item hidden" data-page="team">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="10" r="2.5"/><path d="M8 16c.8-1.6 2.2-2.5 4-2.5s3.2.9 4 2.5"/></svg>
           Team & Access
+        </button>
+        <button type="button" class="nav-item hidden" data-page="activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Activity Log
         </button>
         <button type="button" class="nav-item" data-page="password">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -157,6 +162,7 @@
         <section id="page-whatsapp" class="page hidden"></section>
         <section id="page-settings" class="page hidden"></section>
         <section id="page-team" class="page hidden"></section>
+        <section id="page-activity" class="page hidden"></section>
         <section id="page-password" class="page hidden"></section>
       </main>
     </div>
@@ -176,12 +182,13 @@
     </div>
   </div>
 
-  <script src="/admin/app.js?v=25"></script>
+  <script src="/admin/app.js?v=26"></script>
   <script src="/admin/whatsapp-admin.js?v=12"></script>
   <script src="/admin/settings-ext.js?v=5"></script>
   <script src="/admin/home-visits.js?v=2"></script>
   <script src="/admin/admin-password.js?v=2"></script>
-  <script src="/admin/admin-team.js?v=1"></script>
+  <script src="/admin/admin-team.js?v=2"></script>
+  <script src="/admin/admin-activity.js?v=1"></script>
   <script>
     window.addEventListener('error', function (e) {
       var el = document.getElementById('login-error');

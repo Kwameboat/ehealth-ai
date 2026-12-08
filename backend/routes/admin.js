@@ -31,7 +31,8 @@ const { getDashboardData, getFreshCache, getStaleCache } = require('../services/
 const { isDbReady } = require('../db/ensureDb');
 const { ensureAdminDatabase } = require('../middleware/adminDb');
 const { changeAdminPassword, mainAdminUsername } = require('../services/adminUser');
-const { enforceAdminAccess, adminProfile } = require('../services/adminAccess');
+const { enforceAdminAccess, adminProfile, MODULES } = require('../services/adminAccess');
+const { recordActivity, activityLogger, listActivity, exportActivity, activityStats } = require('../services/adminActivity');
 const { adminRouter: whatsappAdminRouter } = require('./whatsapp-bridge');
 
 const router = express.Router();
@@ -78,6 +79,7 @@ router.post('/login', async (req, res) => {
     }
     const key = loginKey(req, name);
     if (loginLocked(key)) {
+      recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 429, username: name, summary: `Sign-in blocked for @${name}: too many wrong passwords` }, req);
       return res.status(429).json({
         error: { message: 'Too many wrong attempts. Please wait 15 minutes and try again.' },
       });
@@ -86,9 +88,22 @@ router.post('/login', async (req, res) => {
     const admin = db.prepare('SELECT * FROM admins WHERE lower(username) = lower(?)').get(name);
     if (!admin?.password_hash || !bcrypt.compareSync(password, admin.password_hash)) {
       noteLoginFail(key);
+      recordActivity(
+        {
+          kind: 'auth',
+          action: 'account.signin',
+          outcome: 'failed',
+          status: 401,
+          admin: admin ? adminProfile(admin) : null,
+          username: admin ? admin.username : name,
+          summary: admin ? 'Failed sign-in: wrong password' : `Failed sign-in: unknown username @${name.slice(0, 40)}`,
+        },
+        req
+      );
       return res.status(401).json({ error: { message: 'Invalid credentials' } });
     }
     if (admin.is_active === 0) {
+      recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 403, admin: adminProfile(admin), summary: 'Sign-in blocked: account is turned off' }, req);
       return res.status(403).json({
         error: { message: 'This account has been turned off. Ask the owner to turn it back on.' },
       });
@@ -98,7 +113,9 @@ router.post('/login', async (req, res) => {
     db.prepare('UPDATE admins SET last_login_at = ? WHERE id = ?').run(ts, admin.id);
     admin.last_login_at = ts;
     const token = signAdminToken(admin);
-    res.json({ token, admin: adminProfile(admin) });
+    const profile = adminProfile(admin);
+    recordActivity({ kind: 'auth', action: 'account.signin', admin: profile, status: 200, summary: profile.mustChangePassword ? 'Signed in with a temporary password' : 'Signed in' }, req);
+    res.json({ token, admin: profile });
   } catch (err) {
     console.error('Admin login error:', err);
     res.status(500).json({
@@ -115,7 +132,42 @@ router.get('/session', requireAdminAuth, (req, res) => {
 });
 
 router.use(requireAdminAuth);
+router.use(activityLogger);
 router.use(enforceAdminAccess);
+
+router.post('/logout', (req, res) => res.json({ ok: true }));
+
+const ACTIVITY_MODULES = [...MODULES.map((m) => ({ key: m.key, label: m.label })), { key: 'team', label: 'Team & access' }];
+
+router.get('/activity', (req, res) => {
+  try {
+    const result = listActivity(req.query);
+    const admins = getDb()
+      .prepare('SELECT id, username, full_name FROM admins ORDER BY lower(coalesce(full_name, username))')
+      .all()
+      .map((a) => ({ id: a.id, username: a.username, fullName: a.full_name }));
+    res.json({ ...result, admins, modules: ACTIVITY_MODULES, stats: req.query.before ? undefined : activityStats() });
+  } catch (err) {
+    console.error('Activity log error:', err);
+    res.status(500).json({ error: { message: 'Could not load the activity log.' } });
+  }
+});
+
+router.get('/activity/export.csv', (req, res) => {
+  const rows = exportActivity(req.query);
+  const cell = (v) => {
+    let s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // stop spreadsheet formulas
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const head = ['Time (UTC)', 'Name', 'Username', 'What happened', 'Result', 'Module', 'Type', 'Target', 'IP address', 'Device'];
+  const lines = rows.map((r) =>
+    [r.at, r.name, r.username, r.summary, r.outcome, r.module, r.kind, r.target?.name, r.ip, r.userAgent].map(cell).join(',')
+  );
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ehealth-admin-activity-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(`\ufeff${[head.map(cell).join(','), ...lines].join('\r\n')}`);
+});
 
 router.post('/password', (req, res) => {
   try {
