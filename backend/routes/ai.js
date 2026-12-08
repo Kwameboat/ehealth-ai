@@ -42,6 +42,8 @@ router.post('/gemini/generateContent', async (req, res) => {
       return res.status(400).json({ error: { message: 'Invalid request' } });
     }
 
+    // The app already got a time-out message: don't charge for a reply it will never see.
+    if (res.headersSent) return;
     const deduction = deductPoints(req.userId, featureKey);
     const generationConfig = resolveGenerationConfig(featureKey);
     const symptom = isSymptomFeature(featureKey);
@@ -63,15 +65,17 @@ router.post('/gemini/generateContent', async (req, res) => {
 
 router.post('/chat', async (req, res) => {
   let featureKey = 'chat_text';
+  // Long enough for a photo or a web search (with one fallback) to finish; the app waits longer.
   const chatTimeout = setTimeout(() => {
     if (!res.headersSent) {
       res.status(504).json({
         error: {
-          message: 'Request timed out — try again. If this continues, RESTART Node.js in cPanel.',
+          message: 'The assistant took too long to answer. Please try again.',
+          code: 'CHAT_TIMEOUT',
         },
       });
     }
-  }, 28_000);
+  }, 85_000);
 
   try {
     const {
@@ -126,6 +130,8 @@ router.post('/chat', async (req, res) => {
       return res.status(500).json({ error: { message: 'No response from the assistant' } });
     }
 
+    // The app already got a time-out message: don't charge for a reply it will never see.
+    if (res.headersSent) return;
     const deduction = deductPoints(req.userId, featureKey);
     flushDb();
     if (res.headersSent) return;

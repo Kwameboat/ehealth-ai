@@ -198,7 +198,8 @@ async function converse(history, userText, attachment, attachments, action = nul
     callGemini(contents, undefined, {
       systemInstruction: system,
       generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
-      timeoutMs: withWeb ? 45_000 : 30_000,
+      // Photos and PDFs take the model longer to read.
+      timeoutMs: withWeb ? 45_000 : files.length ? 55_000 : 35_000,
       webSearch: withWeb,
     });
   let data;

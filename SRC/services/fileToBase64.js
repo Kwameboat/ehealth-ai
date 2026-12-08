@@ -1,7 +1,30 @@
 import * as FileSystem from 'expo-file-system';
 import { Platform } from 'react-native';
+import { shrinkImage } from './imageShrink';
 
 const MAX_BYTES = 8 * 1024 * 1024;
+/** Photos above this are resized before upload (the assistant reads ~1600px well). */
+const SHRINK_ABOVE_BYTES = 1.2 * 1024 * 1024;
+
+function isImage(attachment, blob) {
+  const t = String(attachment?.mimeType || blob?.type || '').toLowerCase();
+  return attachment?.type === 'image' || t.startsWith('image/');
+}
+
+/** Web: send a resized JPEG for big photos; the original if it is small or cannot be decoded. */
+async function webBlobToBase64(blob, attachment) {
+  if (isImage(attachment, blob) && blob.size > SHRINK_ABOVE_BYTES) {
+    const small = await shrinkImage(blob);
+    if (small) {
+      if (attachment) attachment.mimeType = 'image/jpeg';
+      return small.base64;
+    }
+  }
+  if (blob.size > MAX_BYTES) {
+    throw new Error('File is too large. Please use a file under 8 MB.');
+  }
+  return blobToBase64(blob);
+}
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -36,11 +59,7 @@ export async function attachmentToBase64(attachment) {
   }
 
   if (attachment.file) {
-    const file = attachment.file;
-    if (file.size > MAX_BYTES) {
-      throw new Error('File is too large. Please use a file under 8 MB.');
-    }
-    return blobToBase64(file);
+    return webBlobToBase64(attachment.file, attachment);
   }
 
   if (Platform.OS === 'web' && attachment.uri) {
@@ -50,10 +69,7 @@ export async function attachmentToBase64(attachment) {
         throw new Error(`Could not read file (${response.status})`);
       }
       const blob = await response.blob();
-      if (blob.size > MAX_BYTES) {
-        throw new Error('File is too large. Please use a file under 8 MB.');
-      }
-      return blobToBase64(blob);
+      return await webBlobToBase64(blob, attachment);
     } catch (err) {
       throw new Error(err.message || 'Could not read the selected file on web');
     }

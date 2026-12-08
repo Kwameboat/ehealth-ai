@@ -12,13 +12,17 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.ExifInterface;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -66,6 +70,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -85,7 +90,7 @@ import java.util.Set;
  * updates.
  */
 public class MainActivity extends Activity {
-    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14, REQ_NOTIFICATIONS = 15;
+    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14, REQ_NOTIFICATIONS = 15, REQ_PHOTO = 16;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Set<String> hosts;
@@ -109,6 +114,10 @@ public class MainActivity extends Activity {
     // File uploads
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
+
+    // Photos taken for the chat (EhNative.takePhoto)
+    private static final int PHOTO_MAX_PX = 1600;
+    private static final String PHOTO_PREFS = "eh_photo";
 
     // Downloads
     private long apkDownloadId = -1;
@@ -672,9 +681,10 @@ public class MainActivity extends Activity {
         cameraUri = null;
     }
 
+    /** True when the file has data. (MediaStore's SIZE can still read 0 right after the camera saves.) */
     private boolean hasContent(Uri uri) {
-        try (Cursor c = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.SIZE}, null, null, null)) {
-            return c != null && c.moveToFirst() && c.getLong(0) > 0;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            return in != null && in.read() != -1;
         } catch (Exception e) {
             return false;
         }
@@ -683,6 +693,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PHOTO) {
+            onPhotoResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_FILES || fileCallback == null) return;
         Uri[] result = null;
         if (resultCode == RESULT_OK) {
@@ -691,9 +705,10 @@ public class MainActivity extends Activity {
                 ClipData clip = data.getClipData();
                 result = new Uri[clip.getItemCount()];
                 for (int i = 0; i < clip.getItemCount(); i++) result[i] = clip.getItemAt(i).getUri();
-            } else if (data != null && data.getData() != null) {
+            } else if (data != null && data.getData() != null && !data.getData().equals(cameraUri)) {
                 result = new Uri[]{data.getData()};
             } else if (cameraUri != null && hasContent(cameraUri)) {
+                // The camera saved the photo (some cameras also return its address as the result).
                 result = new Uri[]{cameraUri};
                 cameraUri = null; // keep the photo
             }
@@ -701,6 +716,142 @@ public class MainActivity extends Activity {
         dropCameraFile();
         fileCallback.onReceiveValue(result);
         fileCallback = null;
+    }
+
+    // ---------------------------------------------------------------- camera for the chat
+
+    /**
+     * Opens the camera straight away (no file chooser), then shrinks the photo, turns it upright and
+     * hands it to the page as a JPEG data URL through window.__ehPhoto(id, dataUrl, error).
+     * If Android closes the app while the camera is open, the photo is kept and the page picks it
+     * up with EhNative.takePendingPhoto() when it opens again.
+     */
+    private void startPhoto(int id) {
+        try {
+            File dir = PhotoProvider.dir(this);
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("no folder");
+            File[] old = dir.listFiles();
+            if (old != null) {
+                long dayAgo = System.currentTimeMillis() - 24L * 3600_000L;
+                for (File f : old) if (f.lastModified() < dayAgo) f.delete();
+            }
+            File out = new File(dir, "eh-" + System.currentTimeMillis() + ".jpg");
+            Uri uri = PhotoProvider.uriFor(this, out);
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            camera.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            camera.setClipData(ClipData.newRawUri("photo", uri));
+            camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getSharedPreferences(PHOTO_PREFS, MODE_PRIVATE).edit()
+                    .putString("path", out.getAbsolutePath()).putInt("id", id).remove("ready").commit();
+            startActivityForResult(camera, REQ_PHOTO);
+        } catch (ActivityNotFoundException e) {
+            sendPhoto(id, null, "No camera app was found on this phone.");
+        } catch (Exception e) {
+            sendPhoto(id, null, "The camera could not be opened.");
+        }
+    }
+
+    private void onPhotoResult(int resultCode, Intent data) {
+        android.content.SharedPreferences prefs = getSharedPreferences(PHOTO_PREFS, MODE_PRIVATE);
+        final String path = prefs.getString("path", null);
+        final int id = prefs.getInt("id", 0);
+        prefs.edit().remove("path").remove("id").commit();
+        final Bitmap thumb = (resultCode == RESULT_OK && data != null && data.getExtras() != null
+                && data.getExtras().get("data") instanceof Bitmap) ? (Bitmap) data.getExtras().get("data") : null;
+        if (resultCode != RESULT_OK) {
+            if (path != null) new File(path).delete();
+            sendPhoto(id, null, null); // cancelled
+            return;
+        }
+        new Thread(() -> {
+            String dataUrl = null;
+            try {
+                File f = path != null ? new File(path) : null;
+                Bitmap bmp = (f != null && f.length() > 0) ? loadPhoto(f) : thumb;
+                if (bmp != null) dataUrl = toDataUrl(bmp);
+                if (f != null) f.delete();
+            } catch (Throwable ignored) {
+            }
+            final String result = dataUrl;
+            if (result != null) {
+                // Kept until the page confirms it has it (the page may still be loading).
+                writePendingPhoto(id, result);
+            }
+            main.post(() -> sendPhoto(id, result, result == null ? "The photo could not be read. Please try again." : null));
+        }, "eh-photo").start();
+    }
+
+    private Bitmap loadPhoto(File f) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_MAX_PX) sample *= 2;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+        if (bmp == null) return null;
+
+        int rotate = 0;
+        try {
+            int o = new ExifInterface(f.getAbsolutePath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            if (o == ExifInterface.ORIENTATION_ROTATE_90) rotate = 90;
+            else if (o == ExifInterface.ORIENTATION_ROTATE_180) rotate = 180;
+            else if (o == ExifInterface.ORIENTATION_ROTATE_270) rotate = 270;
+        } catch (Exception ignored) {
+        }
+        float scale = Math.min(1f, PHOTO_MAX_PX / (float) Math.max(bmp.getWidth(), bmp.getHeight()));
+        if (rotate == 0 && scale >= 0.999f) return bmp;
+        Matrix m = new Matrix();
+        m.postScale(scale, scale);
+        if (rotate != 0) m.postRotate(rotate);
+        Bitmap out = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+        if (out != bmp) bmp.recycle();
+        return out;
+    }
+
+    private static String toDataUrl(Bitmap bmp) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.JPEG, 85, bytes);
+        return "data:image/jpeg;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+    }
+
+    private File pendingPhotoFile() {
+        return new File(getCacheDir(), "pending-photo.txt");
+    }
+
+    private void writePendingPhoto(int id, String dataUrl) {
+        try (OutputStream o = new FileOutputStream(pendingPhotoFile())) {
+            o.write((id + "\n" + dataUrl).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Returns "id\ndataUrl" for a photo the page has not received yet, or "". */
+    private String readPendingPhoto() {
+        File f = pendingPhotoFile();
+        if (!f.isFile()) return "";
+        if (System.currentTimeMillis() - f.lastModified() > 2L * 3600_000L) {
+            f.delete();
+            return "";
+        }
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void sendPhoto(int id, String dataUrl, String error) {
+        if (web == null) return;
+        String js = "window.__ehPhoto&&window.__ehPhoto(" + id + "," + (dataUrl == null ? "null" : JSONObject.quote(dataUrl))
+                + "," + (error == null ? "null" : JSONObject.quote(error)) + ")";
+        web.evaluateJavascript(js, null);
     }
 
     // ---------------------------------------------------------------- downloads
@@ -1267,6 +1418,25 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void stopRinging() {
             main.post(() -> Push.cancelRinging(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public void takePhoto(int id) {
+            main.post(() -> {
+                if (onSiteNow()) startPhoto(id);
+            });
+        }
+
+        @JavascriptInterface
+        public String takePendingPhoto() {
+            return readPendingPhoto();
+        }
+
+        @JavascriptInterface
+        public void photoReceived(int id) {
+            File f = pendingPhotoFile();
+            String head = readPendingPhoto();
+            if (head.isEmpty() || head.startsWith(id + "\n")) f.delete();
         }
 
         @JavascriptInterface

@@ -39,9 +39,23 @@ async function pickFromGallery() {
 }
 
 async function pickFromCamera() {
-  const asset = await takeClinicalPhoto();
-  if (!asset) return [];
-  return [mapImageAsset(asset)];
+  try {
+    const asset = await takeClinicalPhoto();
+    if (!asset) return [];
+    return [mapImageAsset(asset)];
+  } catch (e) {
+    Alert.alert('Camera', e?.message || 'The photo could not be added. Please try again or pick it from the gallery.');
+    return [];
+  }
+}
+
+async function pickFromGalleryOrEmpty() {
+  try {
+    return await pickFromGallery();
+  } catch (e) {
+    Alert.alert('Gallery', e?.message || 'The photo could not be added. Please try again.');
+    return [];
+  }
 }
 
 async function pickPdf() {
@@ -60,9 +74,9 @@ async function pickPdf() {
 export function pickChatAttachments() {
   return new Promise((resolve) => {
     Alert.alert('Attach files', 'Upload one or more photos or PDFs', [
-      { text: 'Gallery', onPress: () => pickFromGallery().then(resolve) },
+      { text: 'Gallery', onPress: () => pickFromGalleryOrEmpty().then(resolve) },
       { text: 'Camera', onPress: () => pickFromCamera().then(resolve) },
-      { text: 'PDF document', onPress: () => pickPdf().then(resolve) },
+      { text: 'PDF document', onPress: () => pickPdf().then(resolve, () => resolve([])) },
       { text: 'Cancel', style: 'cancel', onPress: () => resolve([]) },
     ]);
   });

@@ -1,13 +1,13 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Modal,
   ScrollView,
   Platform,
   StyleSheet,
@@ -36,9 +36,20 @@ import { sendChatMessage } from '../services/geminiChat';
 import { saveRecentChatTopic } from '../services/chatStorage';
 import { takeStashedAttachments } from '../services/attachmentBridge';
 import LogoLoader from '../Components/LogoLoader';
+import {
+  archiveChat,
+  clearCurrentChat,
+  deletePastChat,
+  isWorthKeeping,
+  loadChat,
+  loadPastChats,
+  saveChat,
+  takePastChat,
+} from '../services/chatHistoryStore';
+import { makeThumbnail } from '../services/imageShrink';
+import { takePendingNativePhoto } from '../services/webFilePicker';
 
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
-const CHAT_STORAGE_KEY = '@ehealth_smart_chat_v2';
 
 function createMessage(role, text, attachment = null, status = 'sent', actions = null) {
   return {
@@ -61,6 +72,7 @@ export default function MedicalChatScreen({ navigation, route }) {
   const styles = useMemo(() => createStyles(med), [med.isDarkMode]);
   const r = useResponsive();
   const { user } = useAuth();
+  const uid = user?.id || user?.email || 'guest';
   const firstName = getUserFirstName(user);
   const initialMessage = route.params?.initialMessage;
   const [messages, setMessages] = useState([welcomeMessage(firstName)]);
@@ -94,27 +106,30 @@ export default function MedicalChatScreen({ navigation, route }) {
     ImagePicker.requestMediaLibraryPermissionsAsync();
   }, []);
 
+  // Saved history (on this phone only), per signed-in person.
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [pastOpen, setPastOpen] = useState(false);
+  const [pastChats, setPastChats] = useState([]);
   useEffect(() => {
-    AsyncStorage.getItem(CHAT_STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 1) {
-          const restored = parsed.map((m) => ({ ...m, ts: m.ts ? new Date(m.ts) : new Date() }));
-          // Keep anything sent while history was loading (e.g. a message typed on Home).
-          setMessages((prev) => (prev.length > 1 ? [...restored, ...prev.slice(1)] : restored));
-        }
-      })
-      .catch(() => {});
-  }, []);
+    let alive = true;
+    setHistoryLoaded(false);
+    loadChat(uid).then((restored) => {
+      if (!alive) return;
+      if (restored.length > 1) {
+        // Keep anything sent while history was loading (e.g. a message typed on Home).
+        setMessages((prev) => (prev.length > 1 ? [...restored, ...prev.slice(1)] : restored));
+      }
+      setHistoryLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [uid]);
 
   useEffect(() => {
-    if (messages.length <= 1) return;
-    AsyncStorage.setItem(
-      CHAT_STORAGE_KEY,
-      JSON.stringify(messages.slice(-40).map((m) => ({ ...m, ts: m.ts?.toISOString?.() || m.ts })))
-    ).catch(() => {});
-  }, [messages]);
+    // Save straight away: the app can be closed the moment a reply arrives.
+    if (historyLoaded) saveChat(uid, messages);
+  }, [messages, historyLoaded, uid]);
 
   useEffect(() => {
     const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
@@ -143,7 +158,8 @@ export default function MedicalChatScreen({ navigation, route }) {
 
   const historyForApi = () =>
     messagesRef.current
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      // Leave out "I couldn't get a reply" notes and messages that failed to send.
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && m.status !== 'failed')
       .map((m) => ({ role: m.role, text: m.text }));
 
   const handleAttachPress = async () => {
@@ -159,7 +175,8 @@ export default function MedicalChatScreen({ navigation, route }) {
     const next = [];
     for (const asset of assets) {
       if (!asset) continue;
-      if (asset.size && asset.size > MAX_PDF_BYTES) {
+      // Photos are resized when sent; only PDFs have the 8 MB limit.
+      if (asset.type === 'pdf' && asset.size && asset.size > MAX_PDF_BYTES) {
         Alert.alert('File too large', `${asset.name || 'File'} is over 8 MB.`);
         continue;
       }
@@ -180,6 +197,9 @@ export default function MedicalChatScreen({ navigation, route }) {
 
   useEffect(() => {
     const stashed = takeStashedAttachments();
+    // A photo taken just before Android closed the app in the background.
+    const pendingPhoto = takePendingNativePhoto();
+    if (pendingPhoto) stashed.push({ ...pendingPhoto, type: 'image' });
     if (stashed.length) applyPickedAssets(stashed);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
@@ -198,20 +218,30 @@ export default function MedicalChatScreen({ navigation, route }) {
     }
     if (isLoading) return;
 
-    const attachmentMeta =
-      attachmentsToSend.length === 1
-        ? {
-            type: attachmentsToSend[0].type,
-            name: attachmentsToSend[0].name,
-            uri: attachmentsToSend[0].uri,
-          }
-        : attachmentsToSend.length > 1
-          ? {
-              type: 'multi',
-              name: `${attachmentsToSend.length} files`,
-              uris: attachmentsToSend.map((a) => a.uri).filter(Boolean),
-            }
-          : null;
+    // Small previews for the chat bubble and the saved history (full photos are too big to keep).
+    const previewOf = async (a) => {
+      if (a.type !== 'image') return a.uri;
+      if (a.preview) return a.preview;
+      const thumb = Platform.OS === 'web' ? await makeThumbnail(a.file || a.uri) : null;
+      if (thumb) a.preview = thumb;
+      return thumb || a.uri;
+    };
+    let attachmentMeta = null;
+    if (attachmentsToSend.length === 1) {
+      attachmentMeta = {
+        type: attachmentsToSend[0].type,
+        name: attachmentsToSend[0].name,
+        uri: retryPayload ? undefined : await previewOf(attachmentsToSend[0]),
+      };
+    } else if (attachmentsToSend.length > 1) {
+      const imgs = attachmentsToSend.filter((a) => a.type === 'image');
+      attachmentMeta = {
+        type: 'multi',
+        name: `${attachmentsToSend.length} files`,
+        count: attachmentsToSend.length,
+        uris: retryPayload ? [] : (await Promise.all(imgs.map(previewOf))).filter(Boolean),
+      };
+    }
 
     const hasPdf = attachmentsToSend.some((a) => a.type === 'pdf');
     const defaultPrompt = hasPdf
@@ -279,11 +309,9 @@ export default function MedicalChatScreen({ navigation, route }) {
         ...prev,
         createMessage(
           'assistant',
-          e.code === 'AI_UNAVAILABLE'
-            ? `${e.message} Tap “Retry send” on your message to try again.`
-            : `I couldn't get a reply (${e.message || 'network error'}). Tap “Retry send” on your message to try again.`
+          chatErrorText(e)
         ),
-      ]);
+      ].map((m, i, all) => (i === all.length - 1 ? { ...m, error: true } : m)));
     } finally {
       setIsLoading(false);
       setTypingLabel('');
@@ -291,19 +319,41 @@ export default function MedicalChatScreen({ navigation, route }) {
   };
   handleSendRef.current = handleSend;
 
+  const startNewChat = async () => {
+    const current = messagesRef.current;
+    if (isWorthKeeping(current)) await archiveChat(uid, current);
+    setMessages([welcomeMessage(firstName)]);
+    setFailedPayload(null);
+    await clearCurrentChat(uid);
+  };
+
   const clearChat = () => {
-    Alert.alert('New conversation', 'Clear this chat and start fresh?', [
+    if (!isWorthKeeping(messagesRef.current)) return;
+    Alert.alert('New conversation', 'Start a new chat? This one is kept under Past chats.', [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: () => {
-          setMessages([welcomeMessage(firstName)]);
-          setFailedPayload(null);
-          AsyncStorage.removeItem(CHAT_STORAGE_KEY).catch(() => {});
-        },
-      },
+      { text: 'New chat', onPress: () => startNewChat() },
     ]);
+  };
+
+  const openPastChats = async () => {
+    setPastChats(await loadPastChats(uid));
+    setPastOpen(true);
+  };
+
+  const openPastChat = async (id) => {
+    if (isLoading) return;
+    const current = messagesRef.current;
+    const restored = await takePastChat(uid, id);
+    if (!restored) return;
+    if (isWorthKeeping(current)) await archiveChat(uid, current);
+    setFailedPayload(null);
+    setMessages(restored.length ? restored : [welcomeMessage(firstName)]);
+    setPastOpen(false);
+  };
+
+  const removePastChat = async (id) => {
+    await deletePastChat(uid, id);
+    setPastChats(await loadPastChats(uid));
   };
 
   const runChip = (chip) => {
@@ -349,7 +399,11 @@ export default function MedicalChatScreen({ navigation, route }) {
     }
     return (
       <View style={styles.pdfChip}>
-        <MaterialCommunityIcons name="file-pdf-box" size={20} color={med.primary} />
+        <MaterialCommunityIcons
+          name={attachment.type === 'pdf' ? 'file-pdf-box' : attachment.type === 'image' ? 'image-outline' : 'paperclip'}
+          size={20}
+          color={med.primary}
+        />
         <Text style={styles.pdfName} numberOfLines={1}>
           {attachment.name}
         </Text>
@@ -444,7 +498,10 @@ export default function MedicalChatScreen({ navigation, route }) {
             />
           </View>
           <ThemeToggleButton compact style={{ marginRight: 4 }} />
-          <TouchableOpacity onPress={clearChat} style={styles.headerBtn}>
+          <TouchableOpacity onPress={openPastChats} style={styles.headerBtn} accessibilityLabel="Past chats">
+            <Ionicons name="time-outline" size={22} color={med.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={clearChat} style={styles.headerBtn} accessibilityLabel="New chat">
             <Ionicons name="refresh-outline" size={22} color={med.textMuted} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('MedicalHome')} style={styles.headerBtn}>
@@ -539,8 +596,66 @@ export default function MedicalChatScreen({ navigation, route }) {
         </KeyboardAvoidingView>
 
       </SafeAreaView>
+
+      <Modal visible={pastOpen} transparent animationType="fade" onRequestClose={() => setPastOpen(false)}>
+        <View style={styles.pastBackdrop}>
+          <View style={styles.pastCard}>
+            <View style={styles.pastHead}>
+              <Text style={styles.pastTitle}>Past chats</Text>
+              <TouchableOpacity onPress={() => setPastOpen(false)} accessibilityLabel="Close">
+                <Ionicons name="close" size={24} color={med.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.pastNote}>Saved on this phone only. Tap a chat to continue it.</Text>
+            {pastChats.length === 0 ? (
+              <Text style={styles.pastEmpty}>No past chats yet. When you start a new chat, the old one is kept here.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 420 }}>
+                {pastChats.map((c) => (
+                  <View key={c.id} style={styles.pastRow}>
+                    <TouchableOpacity style={{ flex: 1 }} onPress={() => openPastChat(c.id)}>
+                      <Text style={styles.pastRowTitle} numberOfLines={2}>{c.title}</Text>
+                      <Text style={styles.pastRowMeta}>
+                        {formatPastDate(c.updatedAt)} · {c.count} messages
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => removePastChat(c.id)}
+                      style={styles.pastDelete}
+                      accessibilityLabel="Delete this chat"
+                    >
+                      <Ionicons name="trash-outline" size={20} color={med.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
+}
+
+function formatPastDate(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
+    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+/** What to tell the person when a reply could not be fetched. */
+function chatErrorText(e) {
+  const retry = 'Tap “Retry send” on your message to try again.';
+  if (e?.code === 'AI_UNAVAILABLE' || e?.code === 'CHAT_TIMEOUT') return `${e.message} ${retry}`;
+  if (e?.code === 'UNAUTHORIZED') {
+    return `The app could not connect securely to eHealth AI. Close and reopen the app (or refresh the page), then ${retry.charAt(0).toLowerCase()}${retry.slice(1)}`;
+  }
+  if (e?.code === 'INVALID_TOKEN' || e?.code === 'AUTH_REQUIRED') {
+    return 'Your sign-in has expired. Please sign out and sign in again, then send your message again.';
+  }
+  if (e?.code === 'INSUFFICIENT_POINTS') return e.message;
+  return `I couldn't get a reply (${e?.message || 'network error'}). ${retry}`;
 }
 
 const createStyles = (med) =>
@@ -557,6 +672,16 @@ const createStyles = (med) =>
     borderBottomColor: med.cardBorder,
   },
   headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  pastBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  pastCard: { width: '100%', maxWidth: 480, backgroundColor: med.surface, borderRadius: 18, padding: 18 },
+  pastHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pastTitle: { fontSize: 18, fontWeight: '700', color: med.text },
+  pastNote: { fontSize: 13, color: med.textMuted, marginTop: 4, marginBottom: 10 },
+  pastEmpty: { fontSize: 14, color: med.textMuted, paddingVertical: 18, lineHeight: 20 },
+  pastRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderTopWidth: 1, borderTopColor: med.cardBorder },
+  pastRowTitle: { fontSize: 15, fontWeight: '600', color: med.text },
+  pastRowMeta: { fontSize: 12, color: med.textMuted, marginTop: 3 },
+  pastDelete: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerCenter: { flex: 1, alignItems: 'center' },
   headerTitle: { fontSize: 17, fontWeight: '700', color: med.text },
   onlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },

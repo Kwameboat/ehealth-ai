@@ -11,9 +11,12 @@ import { navigationRef } from '../SRC/Navigations/navigationRef';
 import { ThemeProvider } from '../SRC/Context/ThemeContext';
 import { loadAppIconFonts } from '../SRC/utils/iconFonts';
 import { installWebAlert } from '../SRC/utils/webAlert';
+import { installApiKeyRecovery } from '../SRC/services/apiKeyRecovery';
 
 // Alert.alert is a no-op on react-native-web; show real dialogs instead.
 installWebAlert();
+// Reload the app key when it is missing or out of date (fixes "Unauthorized" on phones).
+installApiKeyRecovery();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

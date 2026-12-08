@@ -1,6 +1,16 @@
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 const MAX_BYTES = 8 * 1024 * 1024;
+/** Photos are resized before they are sent (see imageShrink.js), so big camera photos are fine. */
+const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
+
+function isPdfFile(file) {
+  return file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
+}
+
+function tooBig(file) {
+  return file.size > (isPdfFile(file) ? MAX_BYTES : MAX_PHOTO_BYTES);
+}
 
 /**
  * Open file input synchronously inside a user gesture (required on iOS Safari).
@@ -48,8 +58,8 @@ export function openWebFileInput({ accept, capture }) {
         finish(null);
         return;
       }
-      if (file.size > MAX_BYTES) {
-        Alert.alert('File too large', 'Please use a file under 8 MB.');
+      if (tooBig(file)) {
+        Alert.alert('File too large', isPdfFile(file) ? 'Please use a PDF under 8 MB.' : 'This photo is too large.');
         finish(null);
         return;
       }
@@ -118,10 +128,10 @@ export function openWebFilesInput({ accept, capture, multiple = true, maxFiles =
 
     input.addEventListener('change', () => {
       const files = Array.from(input.files || []);
-      const tooBig = files.filter((f) => f.size > MAX_BYTES);
-      if (tooBig.length) Alert.alert('File too large', 'Each file must be under 8 MB. Larger files were skipped.');
+      const skipped = files.filter(tooBig);
+      if (skipped.length) Alert.alert('File too large', 'Each PDF must be under 8 MB. Larger files were skipped.');
       const picked = files
-        .filter((f) => f.size <= MAX_BYTES)
+        .filter((f) => !tooBig(f))
         .slice(0, maxFiles)
         .map((file) => {
           const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
@@ -179,4 +189,81 @@ export function pickWebAttachmentMenu() {
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
     ]);
   });
+}
+
+// ---------- Android app camera (EhNative.takePhoto, app 1.4.0+) ----------
+
+let nextPhotoId = 1;
+const waiting = new Map();
+
+function nativeBridge() {
+  return typeof window !== 'undefined' && window.EhNative && typeof window.EhNative.takePhoto === 'function'
+    ? window.EhNative
+    : null;
+}
+
+export function hasNativeCamera() {
+  return Platform.OS === 'web' && !!nativeBridge();
+}
+
+function dataUrlAsset(dataUrl) {
+  const b64 = dataUrl.split(',')[1] || '';
+  return {
+    uri: dataUrl,
+    name: `photo-${Date.now()}.jpg`,
+    mimeType: 'image/jpeg',
+    size: Math.floor((b64.length * 3) / 4),
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.__ehPhoto = (id, dataUrl, error) => {
+    const w = waiting.get(id);
+    if (dataUrl) {
+      try {
+        window.EhNative?.photoReceived?.(id);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!w) return;
+    waiting.delete(id);
+    if (error && !dataUrl) w.reject(new Error(error));
+    else w.resolve(dataUrl ? dataUrlAsset(dataUrl) : null);
+  };
+}
+
+/** Opens the phone camera through the Android app. Resolves null when cancelled. */
+export function takeNativePhoto() {
+  const bridge = nativeBridge();
+  if (!bridge) return Promise.resolve(null);
+  const id = nextPhotoId++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    try {
+      bridge.takePhoto(id);
+    } catch (e) {
+      waiting.delete(id);
+      reject(e);
+    }
+  });
+}
+
+/**
+ * A photo taken while Android closed the app in the background (low memory): the app was
+ * restarted, so nobody was waiting for it. Returns it once, or null.
+ */
+export function takePendingNativePhoto() {
+  try {
+    const raw = typeof window !== 'undefined' && window.EhNative?.takePendingPhoto?.();
+    if (!raw) return null;
+    const nl = raw.indexOf('\n');
+    const id = Number(raw.slice(0, nl));
+    const dataUrl = raw.slice(nl + 1);
+    if (!dataUrl.startsWith('data:image/')) return null;
+    window.EhNative?.photoReceived?.(id);
+    return dataUrlAsset(dataUrl);
+  } catch {
+    return null;
+  }
 }

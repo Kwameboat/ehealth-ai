@@ -79,7 +79,7 @@ export async function sendChatMessage({
         attachments: fileList.length ? fileList : null,
         language,
       }),
-    }, 2);
+    }, 2, 95_000);
     const data = await readApiJson(response);
     if (!response.ok) {
       const err = new Error(data?.error?.message || 'Unable to reach the assistant');
