@@ -24,8 +24,9 @@ import {
 import Icon from "react-native-vector-icons/MaterialCommunityIcons";
 
 import { generateContent } from '../services/geminiClient';
+import LanguageButton from '../Components/LanguagePicker';
 import { languageById, loadChatLanguage } from '../services/chatLanguage';
-import { isGhanaLang, loadGhanaVoiceStatus, speakReply, stopSpeaking } from '../services/replySpeech';
+import { getSpeechState, subscribeSpeech, isGhanaLang, loadGhanaVoiceStatus, speakReply, stopSpeaking } from '../services/replySpeech';
 
 const MAX_TURNS = 30;
 
@@ -36,6 +37,14 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   const [conversation, setConversation] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState("");
+  useEffect(
+    () =>
+      subscribeSpeech((st) => {
+        if (st.status === "playing" && String(st.id || "").startsWith("voice-")) setVoiceStatus("");
+      }),
+    []
+  );
 
   // --- Anims/Refs ---
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -84,7 +93,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
     greetedRef.current = true;
     const greet =
       "Hello, I'm your medical voice assistant. How can I care for you today?";
-    appendAssistant(greet);
+    appendAssistant(greet, "en");
     speak(greet, "en");
   }, []);
 
@@ -180,10 +189,10 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   // --- Helpers: append messages ---
   const appendUser = (text) =>
     setConversation((prev) => [...prev, { role: "user", text, ts: new Date() }]);
-  const appendAssistant = (text) =>
+  const appendAssistant = (text, lang = null) =>
     setConversation((prev) => [
       ...prev,
-      { role: "assistant", text, ts: new Date() },
+      { role: "assistant", text, lang, ts: new Date() },
     ]);
 
   // --- Permissions (Android mic) ---
@@ -249,11 +258,16 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
     if (isGhanaLang(lang) && Platform.OS === "web") {
       const st = await loadGhanaVoiceStatus();
       if (st?.enabled) {
+        const id = `voice-${Date.now()}`;
         setIsSpeaking(true);
+        setVoiceStatus(`Preparing the ${languageById(lang).name} voice…`);
         try {
-          await speakReply({ id: `voice-${Date.now()}`, text, lang });
+          const playing = speakReply({ id, text, lang });
+          await playing;
         } finally {
           setIsSpeaking(false);
+          const after = getSpeechState();
+          setVoiceStatus(after.id === id && after.error ? after.error : "");
         }
         return;
       }
@@ -300,14 +314,14 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
         data?.candidates?.[0]?.content?.parts?.[0]?.text ||
         "I'm having trouble right now. Please try again.";
 
-      appendAssistant(reply);
-      speak(reply);
+      appendAssistant(reply, lang);
+      speak(reply, lang);
     } catch (e) {
       console.error("Gemini error:", e);
       const fallback =
         "Sorry—something went wrong connecting to my medical knowledge. Please try again.";
-      appendAssistant(fallback);
-      speak(fallback);
+      appendAssistant(fallback, "en");
+      speak(fallback, "en");
     } finally {
       setIsLoading(false);
     }
@@ -406,6 +420,19 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
             <Text style={styles.appSubtitle}>
               Ask about symptoms, self-care, and when to seek help
             </Text>
+            <LanguageButton
+              compact
+              prefix="Speaks "
+              style={{ alignSelf: "flex-start", marginTop: 8 }}
+              onChanged={(id) => {
+                const l = languageById(id);
+                const note =
+                  id === "auto" || id === "en"
+                    ? "Okay! I'll answer in English."
+                    : `Okay! I'll answer in ${l.name} and read my answers aloud in ${l.name}. You can speak or type in English.`;
+                appendAssistant(note, "en");
+              }}
+            />
           </View>
         </LinearGradient>
 
@@ -499,6 +526,9 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
 
         {/* Input / Controls */}
         <View style={styles.inputSection}>
+          {voiceStatus ? (
+            <Text style={{ color: "#5e35b1", fontSize: 13, marginBottom: 8, textAlign: "center" }}>{voiceStatus}</Text>
+          ) : null}
           <TextInput
             style={styles.input}
             placeholder={isListening ? "Listening..." : "Describe your symptoms"}
@@ -516,7 +546,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
                 const lastAI = [...conversation]
                   .reverse()
                   .find((m) => m.role === "assistant");
-                if (lastAI) speak(lastAI.text);
+                if (lastAI) speak(lastAI.text, lastAI.lang || null);
               }}
               disabled={isSpeaking}
             >
