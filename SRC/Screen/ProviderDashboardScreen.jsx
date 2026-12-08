@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import NotificationBell from '../Components/NotificationBell';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
 import { useAuth } from '../Context/AuthContext';
 import { useMedTheme } from '../hooks/useMedTheme';
@@ -107,6 +108,18 @@ export default function ProviderDashboardScreen() {
     }, [load, scope])
   );
 
+  // New or opened alerts (e.g. a visit just assigned): refresh the list straight away.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.addEventListener) return undefined;
+    const refresh = () => load(scope);
+    window.addEventListener('eh-notification', refresh);
+    window.addEventListener('eh-notification-opened', refresh);
+    return () => {
+      window.removeEventListener('eh-notification', refresh);
+      window.removeEventListener('eh-notification-opened', refresh);
+    };
+  }, [load, scope]);
+
   const switchScope = (next) => {
     setScope(next);
     setLoading(true);
@@ -195,6 +208,7 @@ export default function ProviderDashboardScreen() {
           </Text>
           {profile?.provider?.profession ? <Text style={styles.profession}>{profile.provider.profession}</Text> : null}
         </View>
+        <NotificationBell style={{ marginRight: 8 }} />
         <ThemeToggleButton compact />
         <TouchableOpacity style={styles.signOut} onPress={signOut}>
           <MaterialCommunityIcons name="logout" size={18} color={med.text} />

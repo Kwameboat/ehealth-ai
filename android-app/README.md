@@ -14,6 +14,11 @@ What the app adds to the website (`app/src/main/java/.../MainActivity.java` and
 - Photo and file uploads, with a "take a photo" option.
 - Downloads. "Download my data" is saved to Downloads, and app updates open the installer when
   they finish.
+- Notifications. Visit updates, reminders and health alerts play the eHealth chime. A new home
+  visit for a health professional rings (the eHealth ring, repeating) until it's opened, or for up
+  to 60 seconds. Opening the app stops the ringing. Needs the Firebase settings described in
+  COOLIFY.md ("Notifications and alert sounds"). The app gets them from the server, so no rebuild
+  is needed. The sounds are made by `scripts/sounds/make-sounds.py`.
 - The back button goes back in the app. "You're offline" shows with a Try again button.
 - Links to the site (WhatsApp, SMS) open in the app. Other sites, phone numbers, maps and WhatsApp
   links open in their own apps.

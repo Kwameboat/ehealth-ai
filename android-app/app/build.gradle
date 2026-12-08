@@ -62,3 +62,8 @@ android {
         checkReleaseBuilds false
     }
 }
+
+dependencies {
+    // Push notifications (set up at run time from the server's Firebase settings).
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
+}

@@ -112,6 +112,11 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    // Stop this person's alerts on this device (don't wait long if offline).
+    await Promise.race([
+      require('../services/pushRegistration').forgetThisDevice().catch(() => {}),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
     await clearSession();
     setToken(null);
     setUser(null);

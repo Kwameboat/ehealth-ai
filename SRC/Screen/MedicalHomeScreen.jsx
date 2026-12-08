@@ -2,6 +2,7 @@ import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useState } from 'react';
+import NotificationBell from '../Components/NotificationBell';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
 import LanguageButton from '../Components/LanguagePicker';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -221,6 +222,7 @@ const MedicalHomeScreen = ({ navigation }) => {
                     </Text>
                   </View>
                 )}
+                {backendRequired && isAuthenticated ? <NotificationBell /> : null}
                 <ThemeToggleButton compact />
                 <TouchableOpacity
                   style={styles.avatar}

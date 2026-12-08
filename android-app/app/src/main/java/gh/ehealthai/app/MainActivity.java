@@ -85,7 +85,7 @@ import java.util.Set;
  * updates.
  */
 public class MainActivity extends Activity {
-    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14;
+    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14, REQ_NOTIFICATIONS = 15;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Set<String> hosts;
@@ -127,6 +127,11 @@ public class MainActivity extends Activity {
 
     private Object backCallback;
 
+    // The open app (for push messages that arrive while it's on screen)
+    private static volatile MainActivity active;
+    private boolean onScreen;
+    private boolean askedNotifications;
+
     // ---------------------------------------------------------------- lifecycle
 
     @Override
@@ -153,6 +158,7 @@ public class MainActivity extends Activity {
         registerDownloads();
         setUpBack();
 
+        active = this;
         if (savedInstanceState != null && web.restoreState(savedInstanceState) != null) {
             hideSplash();
         } else {
@@ -164,6 +170,13 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent.hasExtra("eh_notif")) {
+            // Tapped a notification while the app was already open: show that alert.
+            Push.cancelRinging(this);
+            String js = "window.dispatchEvent(new CustomEvent('eh-open',{detail:" + notifJson(intent) + "}))";
+            web.evaluateJavascript(js, null);
+            return;
+        }
         Uri data = intent.getData();
         if (data != null && inApp(data)) web.loadUrl(data.toString());
     }
@@ -178,11 +191,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        onScreen = true;
+        Push.cancelRinging(this); // opening the app stops any ringing
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        onScreen = false;
         CookieManager.getInstance().flush();
         if (web != null) web.onPause();
         stopListening(true);
@@ -191,6 +207,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (active == this) active = null;
         if (downloadReceiver != null) {
             try {
                 unregisterReceiver(downloadReceiver);
@@ -357,6 +374,13 @@ public class MainActivity extends Activity {
     }
 
     private String startUrlFor(Intent intent) {
+        if (intent != null && intent.hasExtra("eh_notif")) {
+            // Opened from a notification: the page shows that alert (?notif=…).
+            return BuildConfig.START_URL + "&notif=" + Uri.encode(intent.getStringExtra("eh_notif"))
+                    + "&screen=" + Uri.encode(String.valueOf(intent.getStringExtra("eh_screen")))
+                    + "&kind=" + Uri.encode(String.valueOf(intent.getStringExtra("eh_kind")))
+                    + "&ring=" + (intent.getBooleanExtra("eh_ring", false) ? "1" : "0");
+        }
         Uri data = intent != null ? intent.getData() : null;
         if (data != null && inApp(data)) return data.toString();
         return BuildConfig.START_URL;
@@ -1094,6 +1118,74 @@ public class MainActivity extends Activity {
         return a.toString();
     }
 
+    // ---------------------------------------------------------------- push notifications
+
+    private static String notifJson(Intent i) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("id", i.getStringExtra("eh_notif"));
+            o.put("screen", i.getStringExtra("eh_screen"));
+            o.put("kind", i.getStringExtra("eh_kind"));
+            o.put("ring", i.getBooleanExtra("eh_ring", false));
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    /** A push message arrived: if the app is on screen, hand it to the page (it plays the sound). */
+    static boolean deliverPush(java.util.Map<String, String> data) {
+        MainActivity a = active;
+        if (a == null || !a.onScreen) return false;
+        JSONObject o = new JSONObject();
+        try {
+            for (java.util.Map.Entry<String, String> e : data.entrySet()) {
+                if ("ring".equals(e.getKey())) o.put("ring", "true".equals(e.getValue()));
+                else o.put(e.getKey(), e.getValue());
+            }
+        } catch (Exception ignored) {
+        }
+        String js = "window.dispatchEvent(new CustomEvent('eh-push',{detail:" + o + "}))";
+        a.main.post(() -> {
+            if (a.web != null) a.web.evaluateJavascript(js, null);
+        });
+        return true;
+    }
+
+    static void deliverToken(String token) {
+        MainActivity a = active;
+        if (a == null) return;
+        String js = "window.__ehPushToken&&window.__ehPushToken(" + JSONObject.quote(token) + ")";
+        a.main.post(() -> {
+            if (a.web != null) a.web.evaluateJavascript(js, null);
+        });
+    }
+
+    private void setUpPush(String configJson) {
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotifications && !has(Manifest.permission.POST_NOTIFICATIONS)) {
+            askedNotifications = true;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+        }
+        Push.setup(getApplicationContext(), configJson, MainActivity::deliverToken);
+        String saved = Push.prefs(this).getString("token", null);
+        if (saved != null) deliverToken(saved);
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 26) {
+                i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            } else {
+                i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+            }
+            startActivity(i);
+        } catch (Exception e) {
+            toast("Open Settings → Apps → eHealth AI → Notifications.");
+        }
+    }
+
     // ---------------------------------------------------------------- bridge for bridge.js
 
     private class Bridge {
@@ -1153,6 +1245,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void toast(String message) {
             main.post(() -> MainActivity.this.toast(message));
+        }
+
+        @JavascriptInterface
+        public void pushSetup(String configJson) {
+            main.post(() -> {
+                if (onSiteNow()) setUpPush(configJson);
+            });
+        }
+
+        @JavascriptInterface
+        public boolean notificationsEnabled() {
+            return Push.enabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            main.post(MainActivity.this::openNotificationSettings);
+        }
+
+        @JavascriptInterface
+        public void stopRinging() {
+            main.post(() -> Push.cancelRinging(MainActivity.this));
         }
 
         @JavascriptInterface

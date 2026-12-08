@@ -63,6 +63,16 @@
 
   // ---------- Bookings ----------
 
+  /** Whether the health professional has opened the alert for this visit. */
+  function seenLine(v) {
+    if (!['requested', 'confirmed'].includes(v.status)) return '';
+    if (v.providerSeenAt) {
+      const t = new Date(v.providerSeenAt);
+      return `<br><span class="muted" title="Opened the alert or their dashboard">✓ Seen ${esc(t.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</span>`;
+    }
+    return '<br><span style="color:#f59e0b" title="They haven’t opened the alert or their dashboard yet">⏳ Not seen yet</span>';
+  }
+
   async function renderBookings(el) {
     const qs = new URLSearchParams();
     if (state.filter) qs.set('status', state.filter);
@@ -97,7 +107,7 @@
                 <td>${esc(v.patientName)}<br><a href="tel:${esc(v.patientPhone)}" class="panel-link">${esc(v.patientPhone)}</a></td>
                 <td>${esc(v.area || '')}${v.area ? '<br>' : ''}<span class="muted">${esc(v.address)}</span>
                   ${v.latitude != null ? `<br><a class="panel-link" target="_blank" rel="noopener" href="https://maps.google.com/?q=${v.latitude},${v.longitude}">Map ↗</a>` : ''}</td>
-                <td>${v.provider ? `${esc(v.provider.name)}<br><span class="muted">${esc(v.provider.profession)}</span>` : '<span class="muted">—</span>'}</td>
+                <td>${v.provider ? `${esc(v.provider.name)}<br><span class="muted">${esc(v.provider.profession)}</span>${seenLine(v)}` : '<span class="muted">—</span>'}</td>
                 <td>${pill(STATUS_META, v.status)}</td>
                 <td>${pill(PAYMENT_META, v.paymentStatus)}<br><span class="muted">${esc(v.amountDisplay)}</span></td>
                 <td><button type="button" class="btn btn-primary btn-sm hv-manage" data-id="${v.id}">Manage</button></td>

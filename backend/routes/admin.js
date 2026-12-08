@@ -864,6 +864,9 @@ router.post('/broadcasts', (req, res) => {
   getDb()
     .prepare(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at) VALUES (?, ?, ?, 0, ?)`)
     .run(id, title || 'Health alert', String(message).trim(), ts);
+  require('../services/notifications')
+    .pushBroadcast({ id, title: title || 'Health alert', message: String(message).trim() })
+    .catch(() => {});
   res.status(201).json({ success: true, id });
 });
 

@@ -44,6 +44,10 @@ router.get('/me', (req, res) => {
 router.get('/visits', (req, res) => {
   try {
     const scope = req.query.scope === 'completed' ? 'completed' : 'upcoming';
+    // Opening the dashboard counts as having seen newly assigned visits (shown to admin).
+    getDb()
+      .prepare(`UPDATE home_visits SET provider_seen_at = ? WHERE provider_id = ? AND provider_seen_at IS NULL`)
+      .run(require('../db/init').now(), req.provider.id);
     res.json({ visits: hv.listProviderVisits(req.provider.id, scope) });
   } catch (e) {
     fail(res, e);

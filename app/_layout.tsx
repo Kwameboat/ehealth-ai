@@ -6,6 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AndroidAppUpdate from '../SRC/Components/AndroidAppUpdate';
 import PwaInstallPrompt from '../SRC/Components/PwaInstallPrompt';
 import { AuthProvider } from '../SRC/Context/AuthContext';
+import NotificationCenter from '../SRC/Components/NotificationCenter';
+import { navigationRef } from '../SRC/Navigations/navigationRef';
 import { ThemeProvider } from '../SRC/Context/ThemeContext';
 import { loadAppIconFonts } from '../SRC/utils/iconFonts';
 import { installWebAlert } from '../SRC/utils/webAlert';
@@ -34,12 +36,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <NavigationIndependentTree>
-        <NavigationContainer>
+        <NavigationContainer ref={navigationRef}>
           <ThemeProvider>
             <AuthProvider>
               <Slot />
               <PwaInstallPrompt />
               <AndroidAppUpdate />
+              <NotificationCenter />
             </AuthProvider>
           </ThemeProvider>
         </NavigationContainer>

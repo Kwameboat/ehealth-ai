@@ -705,6 +705,7 @@ async function initDatabase() {
     migrateAdminColumns(db);
     require('../services/adminActivity').ensureActivityTable(db);
     require('../services/privacy').ensurePrivacyTables(db);
+    require('../services/notifications').ensureNotificationTables(db);
     seedAdmin();
     const { ensureAdminUser } = require('../services/adminUser');
     ensureAdminUser();

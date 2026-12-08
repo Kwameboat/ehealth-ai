@@ -9,6 +9,8 @@ const SECRET_KEYS = [
   'khaya_api_key',
   'backup_s3_secret_access_key',
   'backup_encryption_key',
+  'vapid_private_key',
+  'fcm_service_account',
 ];
 const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5';
 

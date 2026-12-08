@@ -413,3 +413,4 @@ function computeNextFire(times, from = new Date()) {
 }
 
 module.exports = router;
+module.exports.computeNextFire = computeNextFire;

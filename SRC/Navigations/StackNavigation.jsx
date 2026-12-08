@@ -24,6 +24,7 @@ import HealthChatFeatureScreen from '../Screen/HealthChatFeatureScreen';
 import HealthHubScreen from '../Screen/HealthHubScreen';
 import HomeVisitScreen from '../Screen/HomeVisitScreen';
 import ProviderDashboardScreen from '../Screen/ProviderDashboardScreen';
+import NotificationsScreen from '../Screen/NotificationsScreen';
 import JointMusclePainScreen from '../Screen/JointMusclePainScreen';
 import AccountScreen from '../Screen/AccountScreen';
 import AuthScreen from '../Screen/AuthScreen';
@@ -141,6 +142,7 @@ const StackNavigation = () => {
       <Stack.Screen name="DoctorConsult" component={DoctorConsultScreen} />
       <Stack.Screen name="HomeVisit" component={HomeVisitScreen} />
       <Stack.Screen name="ProviderDashboard" component={ProviderDashboardScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
 
      
     </Stack.Navigator>

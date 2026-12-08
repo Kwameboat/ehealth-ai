@@ -175,6 +175,8 @@ function mapVisitForAdmin(v) {
     cancelReason: v.cancel_reason,
     paystackReference: v.paystack_reference,
     completedAt: v.completed_at,
+    // When the health professional opened the assignment alert (null = not seen yet).
+    providerSeenAt: v.provider_seen_at || null,
   };
 }
 
@@ -218,11 +220,97 @@ function paymentLine(v) {
   return `Payment: collect ${formatMoney(v.amount_kobo, v.currency)} at the visit (cash or MoMo)`;
 }
 
+// ---------- App notifications (sound + phone notification; see services/notifications.js) ----------
+
+function appNotify(userId, opts) {
+  if (!userId) return;
+  try {
+    require('./notifications').notifyUser(userId, opts);
+  } catch (err) {
+    console.warn('[home-visits] app notification failed:', err.message);
+  }
+}
+
+function providerUserId(providerId) {
+  if (!providerId) return null;
+  const p = getDb().prepare(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`).get(providerId);
+  return p && p.is_active && p.user_id ? p.user_id : null;
+}
+
+/** New visit for a health professional: rings for up to 60 s until they open it. */
+function notifyAssignment(visitId) {
+  const v = getVisit(visitId);
+  if (!v) return;
+  const when = `${formatVisitDate(v.scheduled_date)}, ${TIME_WINDOWS[v.time_window] || v.time_window}`;
+  appNotify(providerUserId(v.provider_id), {
+    kind: 'assignment',
+    ring: true,
+    title: 'New home visit assigned to you',
+    body: `${v.service_name} · ${v.patient_name} · ${when}${v.area ? ` · ${v.area}` : ''}. Open to see the details and plan your visit.`,
+    screen: 'ProviderDashboard',
+    refId: v.id,
+  });
+}
+
+function appNotifyVisit(v, event, when) {
+  const patient = v.user_id;
+  const screen = 'HomeVisit';
+  if (event === 'booked') {
+    appNotify(patient, {
+      kind: 'visit',
+      title: 'Home visit request received',
+      body: `${v.service_name} for ${v.patient_name} · ${when}. We'll confirm and assign a health professional shortly.`,
+      screen,
+      refId: v.id,
+    });
+  } else if (event === 'confirmed' && v.provider_id) {
+    appNotify(patient, {
+      kind: 'visit',
+      title: 'Home visit confirmed',
+      body: `${v.provider_name} (${v.provider_profession}) will visit ${v.patient_name} · ${when}.`,
+      screen,
+      refId: v.id,
+    });
+  } else if (event === 'on_the_way') {
+    appNotify(patient, {
+      kind: 'visit',
+      title: 'Your health professional is on the way',
+      body: `${v.provider_name || 'Your health professional'} is on the way for visit ${v.reference_code}.`,
+      screen,
+      refId: v.id,
+    });
+  } else if (event === 'completed') {
+    appNotify(patient, {
+      kind: 'visit',
+      title: 'Home visit completed',
+      body: `Thank you for using eHealth AI home care (${v.reference_code}). Visit notes are in the app.`,
+      screen,
+      refId: v.id,
+    });
+  } else if (event === 'cancelled') {
+    appNotify(patient, {
+      kind: 'visit',
+      title: 'Home visit cancelled',
+      body: `Your home visit ${v.reference_code} (${when}) has been cancelled.${v.cancel_reason ? ` Reason: ${v.cancel_reason}` : ''}`,
+      screen,
+      refId: v.id,
+    });
+    appNotify(providerUserId(v.provider_id), {
+      kind: 'visit',
+      title: 'Home visit cancelled',
+      body: `${v.reference_code} · ${v.patient_name} · ${when} has been cancelled.`,
+      screen: 'ProviderDashboard',
+      refId: v.id,
+    });
+  }
+}
+
 function notify(visitId, event) {
   const v = getVisit(visitId);
   if (!v) return;
   const when = `${formatVisitDate(v.scheduled_date)}, ${TIME_WINDOWS[v.time_window] || v.time_window}`;
   const jobs = [];
+  appNotifyVisit(v, event, when);
 
   if (event === 'booked') {
     jobs.push(
@@ -626,6 +714,19 @@ function updateVisitByAdmin(visitId, body = {}) {
   getDb().prepare(`UPDATE home_visits SET ${sets.join(', ')} WHERE id = ?`).run(...params);
 
   const providerChanged = body.providerId !== undefined && (body.providerId || null) !== v.provider_id;
+  if (providerChanged) {
+    getDb().prepare(`UPDATE home_visits SET provider_seen_at = NULL WHERE id = ?`).run(visitId);
+    if (v.provider_id && !['completed', 'cancelled'].includes(v.status)) {
+      appNotify(providerUserId(v.provider_id), {
+        kind: 'visit',
+        title: 'Home visit moved',
+        body: `${v.reference_code} · ${v.patient_name} has been given to another health professional.`,
+        screen: 'ProviderDashboard',
+        refId: v.id,
+      });
+    }
+    if (providerAfter && !['completed', 'cancelled'].includes(nextStatus)) notifyAssignment(visitId);
+  }
   if (nextStatus !== v.status) {
     if (['confirmed', 'on_the_way', 'completed', 'cancelled'].includes(nextStatus)) notify(visitId, nextStatus);
   } else if (providerChanged && nextStatus === 'confirmed') {

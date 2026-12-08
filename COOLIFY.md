@@ -179,6 +179,46 @@ Updates: website deploys reach the app automatically (same auto-update as the we
 version is deployed, installed apps offer "Update now". Set `ANDROID_APP_MIN_VERSION_CODE` to make
 older apps update before they can be used. Details: android-app/README.md.
 
+### Notifications and alert sounds
+
+Every alert is saved in the person's Notifications list (bell icon) and sent to their devices:
+
+- **Home visit assigned (health professionals):** rings with the eHealth ring for up to 60 seconds,
+  until they open it. Opening it on one device stops the ringing on the others. Admin → Home Visits
+  shows "✓ Seen" or "⏳ Not seen yet" for each assignment.
+- **Everything else** (visit updates for patients, medicine reminders at their times, health alerts
+  from admin): one eHealth chime.
+- **Admin panel:** a chime and a note when a booking needs assigning.
+
+How alerts reach people:
+
+| Where | When the app is open | When it's closed |
+| --- | --- | --- |
+| Website / installed web app | eHealth sound + banner | Phone/browser notification (asks to "Turn on alerts") |
+| Android app | eHealth sound + banner | Phone notification with the eHealth sound; assignments ring until opened (up to 60 s) |
+
+Browsers and the web app need no setup (Web Push keys are created on first start). A closed browser
+or web app can't play a custom sound: it uses the phone's notification sound, and assignments
+re-alert every 15 seconds for a minute.
+
+**The Android app needs Firebase (free), once:**
+
+1. Go to https://console.firebase.google.com and create a project (for example "eHealth AI").
+   Google Analytics isn't needed.
+2. Add an app, choose **Android**, and enter the package name `gh.ehealthai.app`. Register it, then
+   download `google-services.json`. You don't need to add it to the app.
+3. Go to Project settings → **Service accounts** → **Generate new private key**. This downloads a
+   JSON file. It is a secret: don't commit it or share it.
+4. In Coolify, add two environment variables, then redeploy:
+   - `FIREBASE_GOOGLE_SERVICES_JSON`: the contents of `google-services.json` (or the file base64-encoded).
+   - `FIREBASE_SERVICE_ACCOUNT`: the contents of the service-account JSON (or base64). Mark it as a secret.
+5. Ask people to open the Android app once (version 1.3.0 or newer). It then signs up for alerts.
+   On Android 13+ it asks to allow notifications.
+
+Optional settings:
+- `PUBLIC_SITE_URL`: your site address (e.g. https://www.ehealthaigh.com), used as the Web Push contact.
+- `REMINDER_SCHEDULER=off`: stops medicine reminders (they're checked every 30 seconds).
+
 ### Notes
 
 - Run **one** instance. SQLite is file-based, so don't scale the service to more than one replica.

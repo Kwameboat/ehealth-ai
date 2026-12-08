@@ -360,6 +360,7 @@ app.use('/api/payments', requireAppAuth, paymentRoutes);
 app.use('/api/emergency', requireAppAuth, emergencyRoutes);
 app.use('/api/home-visits', requireAppAuth, require('./routes/homeVisits'));
 app.use('/api/provider', requireAppAuth, require('./routes/provider'));
+app.use('/api/notifications', requireAppAuth, require('./routes/notifications'));
 app.use('/api', requireAppAuth, healthRoutes);
 app.use('/api', requireAppAuth, consultationRoutes);
 
@@ -445,6 +446,7 @@ function onListen() {
 
 // Automatic encrypted database backups (see services/backup.js and COOLIFY.md).
 require('./services/backup').startBackupScheduler();
+require('./services/notifications').startReminderScheduler();
 
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(sig, async () => {
