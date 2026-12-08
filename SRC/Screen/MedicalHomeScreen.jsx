@@ -364,6 +364,7 @@ const MedicalHomeScreen = ({ navigation }) => {
                   onAttach={handleHomeAttach}
                   onMic={() => voice.toggle()}
                   isListening={voice.isListening}
+                isTranscribing={voice.isTranscribing}
                 />
               </View>
 

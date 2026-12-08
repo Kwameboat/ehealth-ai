@@ -25,6 +25,7 @@ import Icon from "react-native-vector-icons/MaterialCommunityIcons";
 
 import { generateContent } from '../services/geminiClient';
 import LanguageButton from '../Components/LanguagePicker';
+import { startRecording, transcribeRecording, usesGhanaListening } from '../services/ghanaListen';
 import { languageById, loadChatLanguage } from '../services/chatLanguage';
 import { getSpeechState, subscribeSpeech, isGhanaLang, loadGhanaVoiceStatus, speakReply, stopSpeaking } from '../services/replySpeech';
 
@@ -52,6 +53,8 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef(null);
   const transcriptRef = useRef("");
+  const ghanaRecRef = useRef(null);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const greetedRef = useRef(false);
 
   // --- Cleanup on unmount ---
@@ -215,7 +218,51 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   };
 
   // --- Start/Stop listening ---
+  /** Twi, Fante, Ewe, Ga, Dagbani: record, transcribe on our server (Khaya), then send. */
+  const startGhanaListening = async (lang) => {
+    stopSpeaking();
+    setTranscript("");
+    setVoiceStatus("");
+    let rec;
+    try {
+      rec = await startRecording();
+    } catch (e) {
+      setVoiceStatus(e?.message || "Could not start the microphone.");
+      return;
+    }
+    ghanaRecRef.current = rec;
+    setIsListening(true);
+    setVoiceStatus(`Listening in ${languageById(lang).name}… I'll stop when you stop talking.`);
+    const blob = await rec.done;
+    ghanaRecRef.current = null;
+    setIsListening(false);
+    if (!blob) {
+      setVoiceStatus("");
+      return;
+    }
+    setIsTranscribing(true);
+    setVoiceStatus("Writing down what you said…");
+    try {
+      const text = await transcribeRecording(blob, lang);
+      setVoiceStatus("");
+      if (text) {
+        appendUser(text);
+        await sendToGemini(text);
+      }
+    } catch (e) {
+      setVoiceStatus(e?.message || "Sorry, I couldn't understand that. Please try again.");
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
   const startListening = async () => {
+    if (isTranscribing || isLoading) return;
+    const chosen = await loadChatLanguage();
+    if (await usesGhanaListening(chosen)) {
+      await startGhanaListening(chosen);
+      return;
+    }
     try {
       const ok = await ensureMicPermission();
       if (!ok) {
@@ -243,6 +290,10 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   };
 
   const stopListening = () => {
+    if (ghanaRecRef.current) {
+      ghanaRecRef.current.stop();
+      return;
+    }
     try {
       ExpoSpeechRecognitionModule.stop();
     } catch {}
@@ -394,6 +445,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   const handleBack = () => {
     // Stop all speech and recognition
     stopSpeaking();
+    ghanaRecRef.current?.cancel();
     if (ExpoSpeechRecognitionModule && ExpoSpeechRecognitionModule.stop) {
       ExpoSpeechRecognitionModule.stop();
     }
@@ -429,7 +481,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
                 const note =
                   id === "auto" || id === "en"
                     ? "Okay! I'll answer in English."
-                    : `Okay! I'll answer in ${l.name} and read my answers aloud in ${l.name}. You can speak or type in English.`;
+                    : `Okay! I'll answer in ${l.name} and read my answers aloud. Tap the mic and speak ${l.name}, or type in ${l.name} or English.`;
                 appendAssistant(note, "en");
               }}
             />
@@ -531,7 +583,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
           ) : null}
           <TextInput
             style={styles.input}
-            placeholder={isListening ? "Listening..." : "Describe your symptoms"}
+            placeholder={isTranscribing ? "Writing down what you said…" : isListening ? "Listening..." : "Describe your symptoms"}
             placeholderTextColor="#666"
             value={transcript}
             onChangeText={setTranscript}

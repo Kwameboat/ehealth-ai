@@ -263,6 +263,74 @@ function concatMp3(buffers) {
   return Buffer.concat(buffers.map(mp3Frames));
 }
 
+/** App language id → Khaya speech-recognition code. */
+const ASR_LANGS = { tw: 'twi', fat: 'fat', ee: 'ewe', gaa: 'gaa', dag: 'dag' };
+const ASR_URL = process.env.KHAYA_ASR_URL || 'https://api.khaya.ai/asr/v1/transcribe';
+const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+
+function asrLanguages() {
+  const key = getKhayaApiKey();
+  return key && (/^usr_/.test(key) || process.env.KHAYA_ASR_URL) ? Object.keys(ASR_LANGS) : [];
+}
+
+/** Speech → text in a Ghanaian language. `audio` is the raw recording (webm, mp4, ogg, wav or mp3). */
+async function transcribe(audio, mimeType, lang) {
+  const language = ASR_LANGS[lang];
+  if (!language) throw new SpeechError('Voice input is not available in that language yet.', 400, 'STT_LANGUAGE');
+  if (!audio || audio.length < 1000) throw new SpeechError("I didn't hear anything. Please try again.", 400, 'STT_EMPTY');
+  if (audio.length > MAX_AUDIO_BYTES) throw new SpeechError('That recording is too long. Please keep it under a minute.', 413, 'STT_TOO_LONG');
+  const key = getKhayaApiKey();
+  if (!key) throw new SpeechError('Voice input in Ghanaian languages is not set up yet.', 503, 'STT_NOT_CONFIGURED');
+  const type = /^(audio|video)\//.test(mimeType || '') ? String(mimeType).split(';')[0] : 'application/octet-stream';
+
+  const attempt = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 90_000);
+    try {
+      const res = await fetch(`${ASR_URL}?language=${encodeURIComponent(language)}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': type },
+        body: audio,
+        signal: ctrl.signal,
+      });
+      const txt = await res.text();
+      let json = null;
+      try {
+        json = JSON.parse(txt);
+      } catch {
+        /* not JSON */
+      }
+      return { status: res.status, json, txt };
+    } catch (err) {
+      if (err.name === 'AbortError') throw new SpeechError('Listening took too long. Please try again.', 504, 'STT_TIMEOUT');
+      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  return queued(async () => {
+    let r = await attempt();
+    for (let i = 0; i < 2 && (r.status === 429 || r.status >= 500); i += 1) {
+      const wait = r.status === 429 ? Math.min(20, Number(r.json?.detail?.retry_after_seconds) || 8) : 1.5;
+      await sleep(wait * 1000);
+      r = await attempt();
+    }
+    if (r.status === 401 || r.status === 403) {
+      console.warn('[stt] Khaya rejected the key:', r.status, r.txt.slice(0, 200));
+      throw new SpeechError('The Ghanaian voice service rejected the key. Check it in Admin → Settings & Keys.', 503, 'STT_KEY_REJECTED');
+    }
+    if (r.status === 429) throw new SpeechError('Many people are talking to Agyenim right now. Please try again in a minute.', 429, 'STT_BUSY');
+    if (r.status !== 200) {
+      console.warn('[stt] Khaya error', r.status, r.txt.slice(0, 300));
+      throw new SpeechError("Sorry, I couldn't understand that recording. Please try again.", 502);
+    }
+    const text = String(r.json?.text || '').trim();
+    if (!text) throw new SpeechError("I didn't catch that. Please speak a little louder and try again.", 422, 'STT_EMPTY');
+    return text;
+  });
+}
+
 function cacheFile(language, voice, text) {
   const h = crypto.createHash('sha256').update(`${language}|${voice}|${text}`).digest('hex').slice(0, 32);
   return path.join(CACHE_DIR, `${h}.bin`);
@@ -352,6 +420,8 @@ async function synthesize(text, lang, voice = 'female', { allowNew = true } = {}
 
 module.exports = {
   synthesize,
+  transcribe,
+  asrLanguages,
   isConfigured,
   supportedLanguages,
   speakableText,

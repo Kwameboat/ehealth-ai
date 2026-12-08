@@ -525,6 +525,7 @@ export default function MedicalChatScreen({ navigation, route }) {
                 onAttach={handleAttachPress}
                 onMic={() => voice.toggle()}
                 isListening={voice.isListening}
+                isTranscribing={voice.isTranscribing}
                 isLoading={isLoading}
               />
             </View>

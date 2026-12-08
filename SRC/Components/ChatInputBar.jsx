@@ -19,6 +19,7 @@ export default function ChatInputBar({
   onFilePicked,
   onMic,
   isListening = false,
+  isTranscribing = false,
   placeholder = 'Describe symptoms or ask about medication…',
   isLoading = false,
   showDisclaimer = true,
@@ -44,13 +45,13 @@ export default function ChatInputBar({
         </TouchableOpacity>
         <TextInput
           style={styles.input}
-          placeholder={isListening ? 'Listening…' : placeholder}
+          placeholder={isTranscribing ? 'Writing down what you said…' : isListening ? 'Listening…' : placeholder}
           placeholderTextColor={med.textDim}
           value={value}
           onChangeText={onChangeText}
           multiline
           maxLength={2000}
-          editable={!isLoading && !isListening}
+          editable={!isLoading && !isListening && !isTranscribing}
           returnKeyType="send"
           blurOnSubmit={false}
           onKeyPress={(e) => {

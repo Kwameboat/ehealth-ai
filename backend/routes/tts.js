@@ -16,7 +16,11 @@ function overLimit(userId) {
 }
 
 router.get('/tts/status', requireUserAuth, (req, res) => {
-  res.json({ enabled: speech.isConfigured(), languages: speech.supportedLanguages() });
+  res.json({
+    enabled: speech.isConfigured(),
+    languages: speech.supportedLanguages(),
+    sttLanguages: speech.asrLanguages(),
+  });
 });
 
 router.post('/tts', requireUserAuth, async (req, res) => {
@@ -44,5 +48,35 @@ router.post('/tts', requireUserAuth, async (req, res) => {
     res.status(status).json({ error: { message: err.message || 'Could not create the audio.', code: err.code || 'TTS_FAILED' } });
   }
 });
+
+/** Recordings per user per hour sent for Ghanaian speech recognition. */
+const STT_HOURLY_LIMIT = Number(process.env.STT_HOURLY_LIMIT) || 60;
+const sttUsage = new Map();
+
+router.post(
+  '/stt',
+  requireUserAuth,
+  express.raw({ type: ['audio/*', 'video/webm', 'video/mp4', 'application/octet-stream'], limit: '9mb' }),
+  async (req, res) => {
+    const language = String(req.query.language || '');
+    if (!speech.asrLanguages().includes(language)) {
+      return res.status(400).json({ error: { message: 'Voice input is not available in that language yet.', code: 'STT_LANGUAGE' } });
+    }
+    const now = Date.now();
+    const list = (sttUsage.get(req.userId) || []).filter((t) => now - t < 3600_000);
+    if (list.length >= STT_HOURLY_LIMIT) {
+      return res.status(429).json({ error: { message: 'You have used voice input a lot this hour. Please type, or try again later.', code: 'STT_LIMIT' } });
+    }
+    list.push(now);
+    sttUsage.set(req.userId, list);
+    try {
+      const text = await speech.transcribe(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), req.get('content-type'), language);
+      res.json({ text });
+    } catch (err) {
+      const status = err.status || 502;
+      res.status(status).json({ error: { message: err.message || 'Could not understand the recording.', code: err.code || 'STT_FAILED' } });
+    }
+  }
+);
 
 module.exports = router;

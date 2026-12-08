@@ -6,6 +6,8 @@ import {
 } from 'expo-speech-recognition';
 import { createWebSpeechSession, isWebSpeechSupported } from '../services/webSpeechEngine';
 import { isIOSPlatform, isMobileWebUserAgent } from '../utils/deviceUtils';
+import { useChatLanguage } from '../services/chatLanguage';
+import { startRecording, transcribeRecording, usesGhanaListening } from '../services/ghanaListen';
 
 const LISTEN_TIMEOUT_MS = 30000;
 
@@ -29,6 +31,9 @@ export function useChatVoiceInput({ onTranscript, lang = 'en-US' } = {}) {
   const webSessionRef = useRef(null);
   const listenTimerRef = useRef(null);
   const useWebSpeechRef = useRef(Platform.OS === 'web');
+  const [chatLang] = useChatLanguage();
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const ghanaRecRef = useRef(null);
 
   onTranscriptRef.current = onTranscript;
 
@@ -80,11 +85,42 @@ export function useChatVoiceInput({ onTranscript, lang = 'en-US' } = {}) {
   }, [applyTranscript, clearListenTimer, setListening]);
 
   const stop = useCallback(() => {
+    if (ghanaRecRef.current) {
+      ghanaRecRef.current.stop();
+      return;
+    }
     if (useWebSpeechRef.current) stopWeb();
     else stopNative();
   }, [stopNative, stopWeb]);
 
+  /** Twi, Fante, Ewe, Ga, Dagbani: record, then transcribe on our server (Khaya). */
+  const startGhana = useCallback(async () => {
+    let rec;
+    try {
+      rec = await startRecording();
+    } catch (e) {
+      Alert.alert('Voice input', e?.message || 'Could not start the microphone.');
+      return;
+    }
+    ghanaRecRef.current = rec;
+    setListening(true);
+    const blob = await rec.done;
+    ghanaRecRef.current = null;
+    setListening(false);
+    if (!blob) return;
+    setIsTranscribing(true);
+    try {
+      const text = await transcribeRecording(blob, chatLang);
+      applyTranscript(text);
+    } catch (e) {
+      Alert.alert('Voice input', e?.message || "Sorry, I couldn't understand that. Please try again.");
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, [applyTranscript, chatLang, setListening]);
+
   useEffect(() => () => {
+    ghanaRecRef.current?.cancel();
     clearListenTimer();
     webSessionRef.current?.stop();
     try {
@@ -234,9 +270,11 @@ export function useChatVoiceInput({ onTranscript, lang = 'en-US' } = {}) {
   }, [applyTranscript, armListenTimer, clearListenTimer, lang, setListening, stopWeb]);
 
   const start = useCallback(async () => {
-    if (useWebSpeechRef.current) await startWeb();
+    if (isTranscribing) return;
+    if (await usesGhanaListening(chatLang)) await startGhana();
+    else if (useWebSpeechRef.current) await startWeb();
     else await startNative();
-  }, [startNative, startWeb]);
+  }, [chatLang, isTranscribing, startGhana, startNative, startWeb]);
 
   const toggle = useCallback(async () => {
     if (isListening) {
@@ -246,5 +284,5 @@ export function useChatVoiceInput({ onTranscript, lang = 'en-US' } = {}) {
     await start();
   }, [isListening, start, stop]);
 
-  return { isListening, start, stop, toggle };
+  return { isListening, isTranscribing, start, stop, toggle };
 };
