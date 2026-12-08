@@ -14,17 +14,33 @@ const path = require('path');
 const { getDefaultDataPath } = require('../db/resolveDbPath');
 const { getKhayaApiKey } = require('./settings');
 
-const API_URL = process.env.KHAYA_TTS_URL || 'https://translation-api.ghananlp.org/tts/v2/synthesize';
+/**
+ * Khaya API (api.khaya.ai): POST {text, language, format, speaker_id} with
+ * "Authorization: Bearer <key>". Keys look like usr_…. Replies are audio bytes.
+ * The older GhanaNLP gateway (translation-api.ghananlp.org) used an
+ * Ocp-Apim-Subscription-Key header; it is still used for keys that are not usr_….
+ */
+const API_URL = process.env.KHAYA_TTS_URL || 'https://api.khaya.ai/tts/v1/synthesize';
+const LEGACY_API_URL = 'https://translation-api.ghananlp.org/tts/v2/synthesize';
 
 /** App language id → Khaya language code. */
 const KHAYA_LANGS = { tw: 'twi', fat: 'fat', ee: 'ewe', gaa: 'gaa', dag: 'dag' };
 const VOICES = ['female', 'male_low', 'male_high'];
-const CHUNK_CHARS = Number(process.env.KHAYA_TTS_CHUNK_CHARS) || 380;
+const CHUNK_CHARS = Number(process.env.KHAYA_TTS_CHUNK_CHARS) || 1800;
 const MAX_TEXT_CHARS = 2400;
 const CACHE_DIR = path.join(path.dirname(getDefaultDataPath()), 'tts-cache');
 const CACHE_MAX_BYTES = 250 * 1024 * 1024;
 
 const inflight = new Map();
+
+/** Khaya limits requests per minute per key: send one at a time, server-wide. */
+let khayaQueue = Promise.resolve();
+function queued(fn) {
+  const run = khayaQueue.then(fn, fn);
+  khayaQueue = run.catch(() => {});
+  return run;
+}
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 function isConfigured() {
   return !!getKhayaApiKey();
@@ -146,54 +162,105 @@ class SpeechError extends Error {
 async function callKhaya(text, language, voice) {
   const key = getKhayaApiKey();
   if (!key) throw new SpeechError('Ghanaian speech is not set up yet.', 503, 'TTS_NOT_CONFIGURED');
+  const legacy = !process.env.KHAYA_TTS_URL && !/^usr_/.test(key);
+  const url = legacy ? LEGACY_API_URL : API_URL;
+
   const attempt = async (withVoice) => {
-    const body = { text, language, format: 'wav' };
+    const body = { text, language, format: legacy ? 'wav' : 'mp3' };
     if (withVoice && voice) body.speaker_id = voice;
+    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' };
+    if (legacy) headers['Ocp-Apim-Subscription-Key'] = key;
+    else headers.Authorization = `Bearer ${key}`;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 60_000);
+    const timer = setTimeout(() => ctrl.abort(), 90_000);
     try {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
-        body: JSON.stringify(body),
-        signal: ctrl.signal,
-      });
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
       const buf = Buffer.from(await res.arrayBuffer());
       return { status: res.status, buf, type: res.headers.get('content-type') || '' };
+    } catch (err) {
+      if (err.name === 'AbortError') throw new SpeechError('The voice service took too long. Please try again.', 504, 'TTS_TIMEOUT');
+      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
     } finally {
       clearTimeout(timer);
     }
   };
-
-  let r = await attempt(true);
-  if ((r.status === 400 || r.status === 422) && voice) r = await attempt(false); // voice not offered for this language
-  if (r.status === 429 || r.status >= 500) {
-    await new Promise((ok) => setTimeout(ok, 1200));
-    r = await attempt(true);
-  }
-  if (r.status === 401 || r.status === 403) {
-    console.warn('[tts] Khaya rejected the key:', r.status, r.buf.toString('utf8', 0, 200));
-    throw new SpeechError('The Ghanaian voice service rejected the key. Check it in Admin → Settings & Keys.', 503, 'TTS_KEY_REJECTED');
-  }
-  if (r.status === 429) throw new SpeechError('The voice service is busy. Please try again in a minute.', 429, 'TTS_BUSY');
-  if (r.status !== 200) {
-    console.warn('[tts] Khaya error', r.status, r.buf.toString('utf8', 0, 300));
-    throw new SpeechError('Could not create the audio. Please try again.', 502);
-  }
-
-  // Some deployments return JSON with base64 audio or a link rather than bytes.
-  if (/json/i.test(r.type)) {
-    const j = JSON.parse(r.buf.toString('utf8'));
-    const b64 = j.audio || j.audio_content || j.audioContent || j.data;
-    if (typeof b64 === 'string' && b64.length > 100) return Buffer.from(b64.replace(/^data:[^,]+,/, ''), 'base64');
-    const url = j.url || j.audio_url || j.audioUrl;
-    if (typeof url === 'string' && /^https:\/\//.test(url)) {
-      const a = await fetch(url);
-      return Buffer.from(await a.arrayBuffer());
+  const retryAfter = (r) => {
+    try {
+      const j = JSON.parse(r.buf.toString('utf8'));
+      return Number(j?.detail?.retry_after_seconds) || 0;
+    } catch {
+      return 0;
     }
-    throw new SpeechError('The voice service sent an unexpected reply.', 502);
+  };
+
+  return queued(async () => {
+    let r = await attempt(true);
+    if ((r.status === 400 || r.status === 422) && voice && /SPEAKER/i.test(r.buf.toString('utf8', 0, 400))) {
+      r = await attempt(false); // voice not offered for this language
+    }
+    // Per-minute limit: wait as asked (up to 20 s) and try again, at most twice.
+    for (let i = 0; i < 2 && (r.status === 429 || r.status >= 500); i += 1) {
+      const wait = r.status === 429 ? Math.min(20, retryAfter(r) || 8) : 1.5;
+      await sleep(wait * 1000);
+      r = await attempt(true);
+    }
+    if (r.status === 401 || r.status === 403) {
+      console.warn('[tts] Khaya rejected the key:', r.status, r.buf.toString('utf8', 0, 200));
+      throw new SpeechError('The Ghanaian voice service rejected the key. Check it in Admin → Settings & Keys.', 503, 'TTS_KEY_REJECTED');
+    }
+    if (r.status === 429) throw new SpeechError('Many people are listening right now. Please try again in a minute.', 429, 'TTS_BUSY');
+    if (r.status !== 200) {
+      console.warn('[tts] Khaya error', r.status, r.buf.toString('utf8', 0, 300));
+      throw new SpeechError('Could not create the audio. Please try again.', 502);
+    }
+    if (/json/i.test(r.type)) {
+      const j = JSON.parse(r.buf.toString('utf8'));
+      const b64 = j.audio || j.audio_content || j.audioContent || j.data;
+      if (typeof b64 === 'string' && b64.length > 100) return Buffer.from(b64.replace(/^data:[^,]+,/, ''), 'base64');
+      throw new SpeechError('The voice service sent an unexpected reply.', 502);
+    }
+    return r.buf;
+  });
+}
+
+/** MP3 frame length in bytes from its 4-byte header (Layer III), or 0. */
+function mp3FrameLength(b, i) {
+  if (i + 4 > b.length || b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return 0;
+  const ver = (b[i + 1] >> 3) & 3; // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+  const layer = (b[i + 1] >> 1) & 3;
+  if (ver === 1 || layer !== 1) return 0;
+  const brIdx = b[i + 2] >> 4;
+  const srIdx = (b[i + 2] >> 2) & 3;
+  const pad = (b[i + 2] >> 1) & 1;
+  if (brIdx === 0 || brIdx === 15 || srIdx === 3) return 0;
+  const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+  const BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  const SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+  const br = (ver === 3 ? BR1 : BR2)[brIdx] * 1000;
+  const sr = SR[ver][srIdx];
+  return Math.floor(((ver === 3 ? 144 : 72) * br) / sr) + pad;
+}
+
+/** MP3 audio frames only: drops the ID3 tag and the Xing/Info header frame. */
+function mp3Frames(buf) {
+  let i = 0;
+  if (buf.toString('latin1', 0, 3) === 'ID3' && buf.length > 10) {
+    const size = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+    i = 10 + size + ((buf[5] & 0x10) ? 10 : 0);
   }
-  return r.buf;
+  while (i < buf.length - 4 && !mp3FrameLength(buf, i)) i += 1;
+  const len = mp3FrameLength(buf, i);
+  if (len) {
+    const head = buf.toString('latin1', i, Math.min(buf.length, i + 64));
+    if (head.includes('Xing') || head.includes('Info')) i += len;
+  }
+  return buf.subarray(i);
+}
+
+/** Join MP3 clips into one stream a browser plays (and times) correctly. */
+function concatMp3(buffers) {
+  if (buffers.length === 1) return buffers[0];
+  return Buffer.concat(buffers.map(mp3Frames));
 }
 
 function cacheFile(language, voice, text) {
@@ -257,12 +324,12 @@ async function synthesize(text, lang, voice = 'female', { allowNew = true } = {}
         results[i] = await callKhaya(chunks[i], language, v);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, worker));
+    await worker(); // one at a time: Khaya limits requests per minute
 
     const kinds = results.map(sniffAudio);
     let audio;
     if (kinds.every((k) => k === 'audio/wav')) audio = results.length > 1 ? concatWav(results) : results[0];
-    else if (kinds.every((k) => k === 'audio/mpeg')) audio = Buffer.concat(results);
+    else if (kinds.every((k) => k === 'audio/mpeg')) audio = concatMp3(results);
     else audio = results[0];
     const contentType = sniffAudio(audio) || 'audio/wav';
 
@@ -290,6 +357,7 @@ module.exports = {
   speakableText,
   chunkText,
   concatWav,
+  concatMp3,
   SpeechError,
   KHAYA_LANGS,
 };
