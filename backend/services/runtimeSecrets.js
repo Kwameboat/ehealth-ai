@@ -49,6 +49,27 @@ function getJwtSecret() {
   return clean(process.env.JWT_SECRET) || clean(process.env.APP_API_SECRET) || load().jwtSecret;
 }
 
+/**
+ * Admin password used when ADMIN_PASSWORD is not set in production: generated
+ * once, easy to type (e.g. "kq7m-3fzt-x9pw-h2rd"), and kept with the other secrets.
+ */
+function getGeneratedAdminPassword() {
+  const stored = load();
+  if (!stored.adminPassword) {
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = crypto.randomBytes(16);
+    const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+    stored.adminPassword = chars.match(/.{4}/g).join('-');
+    try {
+      fs.mkdirSync(path.dirname(FILE), { recursive: true });
+      fs.writeFileSync(FILE, JSON.stringify(stored), { mode: 0o600 });
+    } catch (err) {
+      console.warn('[secrets] Could not save the generated admin password (it will change on restart):', err.message);
+    }
+  }
+  return stored.adminPassword;
+}
+
 function secretSources() {
   return {
     appApiSecret: clean(process.env.APP_API_SECRET) ? 'env' : 'generated',
@@ -56,4 +77,4 @@ function secretSources() {
   };
 }
 
-module.exports = { getAppApiSecret, getJwtSecret, secretSources };
+module.exports = { getAppApiSecret, getJwtSecret, getGeneratedAdminPassword, secretSources };
