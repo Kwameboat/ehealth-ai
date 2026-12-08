@@ -33,14 +33,40 @@ const CACHE_MAX_BYTES = 250 * 1024 * 1024;
 
 const inflight = new Map();
 
-/** Khaya limits requests per minute per key: send one at a time, server-wide. */
-let khayaQueue = Promise.resolve();
-function queued(fn) {
-  const run = khayaQueue.then(fn, fn);
-  khayaQueue = run.catch(() => {});
-  return run;
+/**
+ * Khaya limits requests per minute per key: send one at a time, server-wide.
+ * Speech recognition has its own line, so a person's voice note never waits
+ * behind a long reply that is still being turned into audio.
+ */
+function makeQueue() {
+  let tail = Promise.resolve();
+  return (fn) => {
+    const run = tail.then(fn, fn);
+    tail = run.catch(() => {});
+    return run;
+  };
 }
+const queued = makeQueue();
+const asrQueued = makeQueue();
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/**
+ * Khaya's models go to sleep when nobody has used them for a while; the first
+ * request after that can fail (502/503/504) or time out while they wake up.
+ * Retry those patiently instead of showing an error.
+ */
+const WAKE_WAITS_S = [2, 5, 9];
+function retryWait(status, json, attempt) {
+  if (status === 429) return Math.min(20, Number(json?.detail?.retry_after_seconds) || 8);
+  const est = Number(json?.estimated_time || json?.detail?.estimated_time);
+  if (est > 0) return Math.min(15, Math.max(2, est));
+  return WAKE_WAITS_S[Math.min(attempt, WAKE_WAITS_S.length - 1)];
+}
+const shouldRetry = (status) => status === 429 || status === 0 || status >= 500;
+
+/** When each service last answered: used to wake it up ahead of time. */
+const lastOk = { asr: 0, tts: 0 };
+const WARM_FOR_MS = 8 * 60_000;
 
 function isConfigured() {
   return !!getKhayaApiKey();
@@ -172,24 +198,23 @@ async function callKhaya(text, language, voice) {
     if (legacy) headers['Ocp-Apim-Subscription-Key'] = key;
     else headers.Authorization = `Bearer ${key}`;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90_000);
+    const timer = setTimeout(() => ctrl.abort(), 60_000);
     try {
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
       const buf = Buffer.from(await res.arrayBuffer());
       return { status: res.status, buf, type: res.headers.get('content-type') || '' };
     } catch (err) {
-      if (err.name === 'AbortError') throw new SpeechError('The voice service took too long. Please try again.', 504, 'TTS_TIMEOUT');
-      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
+      // Timed out or could not connect: treated like a 5xx and retried.
+      return { status: 0, buf: Buffer.alloc(0), type: '', timedOut: err.name === 'AbortError' };
     } finally {
       clearTimeout(timer);
     }
   };
-  const retryAfter = (r) => {
+  const jsonOf = (r) => {
     try {
-      const j = JSON.parse(r.buf.toString('utf8'));
-      return Number(j?.detail?.retry_after_seconds) || 0;
+      return JSON.parse(r.buf.toString('utf8'));
     } catch {
-      return 0;
+      return null;
     }
   };
 
@@ -198,11 +223,14 @@ async function callKhaya(text, language, voice) {
     if ((r.status === 400 || r.status === 422) && voice && /SPEAKER/i.test(r.buf.toString('utf8', 0, 400))) {
       r = await attempt(false); // voice not offered for this language
     }
-    // Per-minute limit: wait as asked (up to 20 s) and try again, at most twice.
-    for (let i = 0; i < 2 && (r.status === 429 || r.status >= 500); i += 1) {
-      const wait = r.status === 429 ? Math.min(20, retryAfter(r) || 8) : 1.5;
-      await sleep(wait * 1000);
+    // Busy (per-minute limit) or waking up: wait and try again, up to three times.
+    for (let i = 0; i < 3 && shouldRetry(r.status); i += 1) {
+      await sleep(retryWait(r.status, jsonOf(r), i) * 1000);
       r = await attempt(true);
+    }
+    if (r.status === 0) {
+      if (r.timedOut) throw new SpeechError('The voice service took too long. Please try again.', 504, 'TTS_TIMEOUT');
+      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
     }
     if (r.status === 401 || r.status === 403) {
       console.warn('[tts] Khaya rejected the key:', r.status, r.buf.toString('utf8', 0, 200));
@@ -213,6 +241,7 @@ async function callKhaya(text, language, voice) {
       console.warn('[tts] Khaya error', r.status, r.buf.toString('utf8', 0, 300));
       throw new SpeechError('Could not create the audio. Please try again.', 502);
     }
+    lastOk.tts = Date.now();
     if (/json/i.test(r.type)) {
       const j = JSON.parse(r.buf.toString('utf8'));
       const b64 = j.audio || j.audio_content || j.audioContent || j.data;
@@ -285,7 +314,7 @@ async function transcribe(audio, mimeType, lang) {
 
   const attempt = async () => {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 90_000);
+    const timer = setTimeout(() => ctrl.abort(), 60_000);
     try {
       const res = await fetch(`${ASR_URL}?language=${encodeURIComponent(language)}`, {
         method: 'POST',
@@ -302,19 +331,21 @@ async function transcribe(audio, mimeType, lang) {
       }
       return { status: res.status, json, txt };
     } catch (err) {
-      if (err.name === 'AbortError') throw new SpeechError('Listening took too long. Please try again.', 504, 'STT_TIMEOUT');
-      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
+      return { status: 0, json: null, txt: '', timedOut: err.name === 'AbortError' };
     } finally {
       clearTimeout(timer);
     }
   };
 
-  return queued(async () => {
+  return asrQueued(async () => {
     let r = await attempt();
-    for (let i = 0; i < 2 && (r.status === 429 || r.status >= 500); i += 1) {
-      const wait = r.status === 429 ? Math.min(20, Number(r.json?.detail?.retry_after_seconds) || 8) : 1.5;
-      await sleep(wait * 1000);
+    for (let i = 0; i < 3 && shouldRetry(r.status); i += 1) {
+      await sleep(retryWait(r.status, r.json, i) * 1000);
       r = await attempt();
+    }
+    if (r.status === 0) {
+      if (r.timedOut) throw new SpeechError('Listening took too long. Please try again.', 504, 'STT_TIMEOUT');
+      throw new SpeechError('Could not reach the voice service. Please try again.', 502);
     }
     if (r.status === 401 || r.status === 403) {
       console.warn('[stt] Khaya rejected the key:', r.status, r.txt.slice(0, 200));
@@ -325,10 +356,64 @@ async function transcribe(audio, mimeType, lang) {
       console.warn('[stt] Khaya error', r.status, r.txt.slice(0, 300));
       throw new SpeechError("Sorry, I couldn't understand that recording. Please try again.", 502);
     }
-    const text = String(r.json?.text || '').trim();
+    lastOk.asr = Date.now();
+    const text = String(r.json?.text || r.json?.transcription || '').trim();
     if (!text) throw new SpeechError("I didn't catch that. Please speak a little louder and try again.", 422, 'STT_EMPTY');
     return text;
   });
+}
+
+/** A short, quiet 16 kHz WAV clip: enough to wake the recognition model. */
+function quietWav(seconds = 0.8) {
+  const n = Math.round(16000 * seconds);
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i += 1) data.writeInt16LE(Math.round((Math.random() - 0.5) * 60), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii');
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8, 'ascii');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(16000, 24);
+  h.writeUInt32LE(32000, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36, 'ascii');
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+const warming = { asr: null, tts: null };
+/**
+ * Wake Khaya up while the person is still talking, so their voice note (and
+ * the spoken reply) don't hit a sleeping model. Does nothing if the service
+ * answered in the last few minutes. Never throws.
+ */
+function warmUp(lang = 'tw') {
+  if (!getKhayaApiKey()) return { asr: false, tts: false };
+  const now = Date.now();
+  const out = { asr: false, tts: false };
+  if (ASR_LANGS[lang] && asrLanguages().length && now - lastOk.asr > WARM_FOR_MS && !warming.asr) {
+    out.asr = true;
+    warming.asr = transcribe(quietWav(), 'audio/wav', lang)
+      .catch((err) => {
+        // An empty transcript still means the model answered.
+        if (err?.code === 'STT_EMPTY') lastOk.asr = Date.now();
+      })
+      .finally(() => {
+        warming.asr = null;
+      });
+  }
+  if (KHAYA_LANGS[lang] && now - lastOk.tts > WARM_FOR_MS && !warming.tts) {
+    out.tts = true;
+    warming.tts = callKhaya('Yoo.', KHAYA_LANGS[lang], 'female')
+      .catch(() => {})
+      .finally(() => {
+        warming.tts = null;
+      });
+  }
+  return out;
 }
 
 function cacheFile(language, voice, text) {
@@ -421,6 +506,8 @@ async function synthesize(text, lang, voice = 'female', { allowNew = true } = {}
 module.exports = {
   synthesize,
   transcribe,
+  warmUp,
+  quietWav,
   asrLanguages,
   isConfigured,
   supportedLanguages,

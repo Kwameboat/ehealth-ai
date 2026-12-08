@@ -138,6 +138,16 @@ const REPLY_LANGUAGES = {
   dag: { name: 'Dagbani', how: 'Dagbani (Dagbanli), as spoken in Tamale and the Northern Region' },
 };
 const NEEDS_ENGLISH_BACKUP = new Set(['ee', 'gaa', 'dag']);
+/** Languages whose replies can be read aloud by a GhanaNLP (Khaya) voice. */
+const SPOKEN_LANGUAGES = new Set(['tw', 'fat', 'ee', 'gaa', 'dag']);
+/** Writing that a Ghanaian text-to-speech voice reads clearly. */
+const SPOKEN_STYLE =
+  ' Your reply may be read aloud by a computer voice trained on standard written text, so write it the way it should be spoken:' +
+  ' use the standard spelling of the language with its own letters (for Twi and Fante always ɛ and ɔ, never e or o in their place);' +
+  ' write numbers, doses, times and amounts in words of the language (not digits);' +
+  ' no abbreviations or symbols such as mg, ml, °C, %, /, & (say them in words);' +
+  ' keep English words to medicine names and words people really say in English;' +
+  ' and use short, complete sentences that each end with a full stop.';
 
 function languageInstruction(language) {
   const l = REPLY_LANGUAGES[language];
@@ -148,6 +158,7 @@ function languageInstruction(language) {
   } else if (language !== 'en') {
     text += ` Do not add an English translation (in brackets or otherwise): the reply may be read aloud by a ${l.name} voice.`;
   }
+  if (SPOKEN_LANGUAGES.has(language)) text += SPOKEN_STYLE;
   return text;
 }
 

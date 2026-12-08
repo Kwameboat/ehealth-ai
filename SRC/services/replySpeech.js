@@ -10,6 +10,7 @@ import { getApiAuthHeadersAsync } from './apiAuth';
 import { getApiUrl } from './appConfig';
 
 export const GHANA_VOICE_LANGS = ['tw', 'fat', 'ee', 'gaa', 'dag'];
+const GHANA_PLAYBACK_RATE = 0.92;
 
 const canPlayAudio = () => Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.Audio !== 'undefined';
 
@@ -140,6 +141,10 @@ export async function speakReply({ id, text, lang }) {
       if (token !== runToken) return;
       await new Promise((resolve) => {
         const el = new window.Audio(url);
+        // A touch slower than the voice's natural speed is easier to follow,
+        // especially on a small phone speaker. Pitch stays the same.
+        el.preservesPitch = true;
+        el.playbackRate = GHANA_PLAYBACK_RATE;
         audio = el;
         el.onended = resolve;
         el.onerror = resolve;

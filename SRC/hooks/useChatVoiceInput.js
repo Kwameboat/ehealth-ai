@@ -97,7 +97,7 @@ export function useChatVoiceInput({ onTranscript, lang = 'en-US' } = {}) {
   const startGhana = useCallback(async () => {
     let rec;
     try {
-      rec = await startRecording();
+      rec = await startRecording({ lang: chatLang });
     } catch (e) {
       Alert.alert('Voice input', e?.message || 'Could not start the microphone.');
       return;

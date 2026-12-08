@@ -49,6 +49,16 @@ router.post('/tts', requireUserAuth, async (req, res) => {
   }
 });
 
+/**
+ * Called when someone starts a voice note in a Ghanaian language: wakes the
+ * Khaya models (if they have been idle) while the person is still talking.
+ */
+router.post('/stt/warm', requireUserAuth, (req, res) => {
+  const language = String(req.query.language || req.body?.language || '');
+  if (!speech.supportedLanguages().includes(language)) return res.status(400).json({ error: { message: 'Unknown language.', code: 'STT_LANGUAGE' } });
+  res.status(202).json({ warming: speech.warmUp(language) });
+});
+
 /** Recordings per user per hour sent for Ghanaian speech recognition. */
 const STT_HOURLY_LIMIT = Number(process.env.STT_HOURLY_LIMIT) || 60;
 const sttUsage = new Map();

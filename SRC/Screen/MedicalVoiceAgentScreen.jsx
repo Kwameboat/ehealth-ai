@@ -225,7 +225,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
     setVoiceStatus("");
     let rec;
     try {
-      rec = await startRecording();
+      rec = await startRecording({ lang });
     } catch (e) {
       setVoiceStatus(e?.message || "Could not start the microphone.");
       return;
@@ -351,7 +351,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
       const lang = await loadChatLanguage();
       const langNote =
         lang && lang !== "auto" && lang !== "en"
-          ? `\n\nThe person chose ${languageById(lang).name} in the app. Reply only in ${languageById(lang).name}, in short spoken sentences with no lists or symbols, even if they speak English, unless they ask to switch.`
+          ? `\n\nThe person chose ${languageById(lang).name} in the app. Reply only in ${languageById(lang).name}, in short spoken sentences with no lists or symbols, even if they speak English, unless they ask to switch. Your reply is read aloud by a ${languageById(lang).name} computer voice, so use the standard spelling of the language with its own letters (for Twi and Fante always ɛ and ɔ), write numbers, doses and times in words (not digits), use no abbreviations such as mg or ml, and end every sentence with a full stop.`
           : "";
       const contents = [
         { role: "user", parts: [{ text: systemPreamble + langNote }] },
