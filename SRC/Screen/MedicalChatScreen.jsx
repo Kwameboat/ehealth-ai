@@ -19,7 +19,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AppBottomNav from '../Components/AppBottomNav';
 import ChatInputBar from '../Components/ChatInputBar';
 import ResponsiveContainer from '../Components/ResponsiveContainer';
+import LanguageButton from '../Components/LanguagePicker';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
+import { languageById } from '../services/chatLanguage';
 import { AI_ASSISTANT_NAME, getUserFirstName } from '../constants/branding';
 import { SMART_WELCOME, SUGGESTION_CHIPS } from '../constants/smartAssistant';
 import { useAuth } from '../Context/AuthContext';
@@ -406,10 +408,19 @@ export default function MedicalChatScreen({ navigation, route }) {
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>Smart Health Chat</Text>
-            <View style={styles.onlineRow}>
-              <View style={styles.onlineDot} />
-              <Text style={styles.onlineLabel}>{AI_ASSISTANT_NAME} · NHIS · diet · care finder</Text>
-            </View>
+            <LanguageButton
+              compact
+              prefix="Replies in "
+              style={{ marginTop: 3 }}
+              onChanged={(id) => {
+                const l = languageById(id);
+                const note =
+                  id === 'auto'
+                    ? `Okay! I'll reply in whatever language you write in.`
+                    : `Okay! I'll reply in ${l.name} from now on. You can type in ${l.name} or English.`;
+                setMessages((prev) => [...prev, { id: `lang-${Date.now()}`, role: 'assistant', text: note }]);
+              }}
+            />
           </View>
           <ThemeToggleButton compact style={{ marginRight: 4 }} />
           <TouchableOpacity onPress={clearChat} style={styles.headerBtn}>

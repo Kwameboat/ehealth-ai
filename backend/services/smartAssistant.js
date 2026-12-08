@@ -128,7 +128,28 @@ function sourcesLine(citations) {
 }
 
 /** One natural conversation turn (text and/or files) with the full recent history. */
-async function converse(history, userText, attachment, attachments, action = null) {
+/** Reply-language choices from the app's language picker. */
+const REPLY_LANGUAGES = {
+  en: { name: 'English', how: 'simple, clear English' },
+  tw: { name: 'Twi', how: 'Asante Twi, written the way people in Kumasi and Accra text (use ɛ and ɔ)' },
+  fat: { name: 'Fante', how: 'Fante (Mfantse), as spoken in Cape Coast and the Central Region' },
+  ee: { name: 'Ewe', how: 'Ewe (Eʋegbe), using standard Ewe spelling' },
+  gaa: { name: 'Ga', how: 'Ga, as spoken in Accra' },
+  dag: { name: 'Dagbani', how: 'Dagbani (Dagbanli), as spoken in Tamale and the Northern Region' },
+};
+const NEEDS_ENGLISH_BACKUP = new Set(['ee', 'gaa', 'dag']);
+
+function languageInstruction(language) {
+  const l = REPLY_LANGUAGES[language];
+  if (!l) return '';
+  let text = `\n\nReply language: the person chose ${l.name} in the app. Always reply in ${l.how}, even if they write in English or another language, unless they ask you to switch. Keep common medical words as people say them locally (malaria, paracetamol, BP, NHIS, hospital) and keep sentences short and simple.`;
+  if (NEEDS_ENGLISH_BACKUP.has(language)) {
+    text += ` After your ${l.name} reply, add the key advice again in one or two simple English sentences on a new line starting with "In English:", so nothing important is lost.`;
+  }
+  return text;
+}
+
+async function converse(history, userText, attachment, attachments, action = null, language = 'auto') {
   const files = Array.isArray(attachments) && attachments.length ? attachments : attachment ? [attachment] : [];
   const userParts = [];
   for (const f of files) {
@@ -155,6 +176,7 @@ async function converse(history, userText, attachment, attachments, action = nul
   if (web) {
     system += `\n\nLive web search results are attached to this message. Use them for current facts and prefer the most recent, reputable sources (Government of Ghana, Ministry of Health, GHS, NHIA, WHO, major Ghanaian news). Answer naturally and don't put links or citations in your reply — the app lists the sources under it.`;
   }
+  system += languageInstruction(language);
   if (action) {
     system += `\n\nFor this reply only: the app will show a button labelled "${action.label}" under your message. If it fits, mention it briefly (e.g. tap "${action.label}" below).`;
   }
@@ -189,7 +211,7 @@ async function converse(history, userText, attachment, attachments, action = nul
   return `${clean}${sourcesLine(data.citations)}`;
 }
 
-async function smartChat(userId, history = [], userText = '', attachment = null, attachments = null) {
+async function smartChat(userId, history = [], userText = '', attachment = null, attachments = null, opts = {}) {
   const text = String(userText || '').trim();
   const hasFiles =
     (Array.isArray(attachments) && attachments.length > 0) || (attachment?.base64 && attachment?.mimeType);
@@ -216,7 +238,7 @@ async function smartChat(userId, history = [], userText = '', attachment = null,
   }
 
   const action = hasFiles ? null : actionFor(intent, text);
-  const reply = await converse(history, text, attachment, attachments, action);
+  const reply = await converse(history, text, attachment, attachments, action, String(opts.language || 'auto'));
   const featureKey = hasFiles
     ? resolveChatFeatureKey(attachment, attachments)
     : intent === 'nhis'

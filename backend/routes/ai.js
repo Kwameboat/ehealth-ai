@@ -78,10 +78,11 @@ router.post('/chat', async (req, res) => {
       attachment = null,
       attachments = null,
       featureKey: overrideKey,
+      language = 'auto',
     } = req.body || {};
     let smart;
     try {
-      smart = await smartChat(req.userId, history, userText, attachment, attachments);
+      smart = await smartChat(req.userId, history, userText, attachment, attachments, { language });
     } catch (chatErr) {
       console.error('[chat] smartChat failed:', chatErr?.message || chatErr);
       const text = String(userText || '').trim();

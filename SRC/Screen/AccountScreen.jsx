@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import LanguageButton from '../Components/LanguagePicker';
 import PasswordInput from '../Components/PasswordInput';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
 import { useAuth } from '../Context/AuthContext';
@@ -116,6 +117,12 @@ export default function AccountScreen() {
               </TouchableOpacity>
             </View>
           )}
+
+          <Text style={styles.sectionLabel}>Chat language</Text>
+          <Text style={{ color: med.textMuted, fontSize: 13, marginBottom: 8 }}>
+            The assistant replies in this language. The app menus stay in English.
+          </Text>
+          <LanguageButton style={{ alignSelf: 'flex-start', marginBottom: 20 }} />
 
           <Text style={styles.sectionLabel}>Profile</Text>
           <TextInput

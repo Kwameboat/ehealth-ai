@@ -1,3 +1,4 @@
+import { loadChatLanguage } from './chatLanguage';
 import {
   countTriageAssistantTurns,
   isLikelyTruncatedText,
@@ -64,6 +65,7 @@ export async function sendChatMessage({
         : [];
 
   if (apiBase) {
+    const language = await loadChatLanguage();
     const response = await fetchWithRetry(`${apiBase}/api/chat`, {
       method: 'POST',
       headers: {
@@ -75,6 +77,7 @@ export async function sendChatMessage({
         userText,
         attachment: fileList[0] || null,
         attachments: fileList.length ? fileList : null,
+        language,
       }),
     }, 2);
     const data = await readApiJson(response);

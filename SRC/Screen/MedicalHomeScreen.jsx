@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useMemo, useState } from 'react';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
+import LanguageButton from '../Components/LanguagePicker';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AppBottomNav from '../Components/AppBottomNav';
@@ -335,6 +336,7 @@ const MedicalHomeScreen = ({ navigation }) => {
                 style={{ maxHeight: 44, marginBottom: 8, paddingHorizontal: r.horizontalPadding }}
                 contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
               >
+                <LanguageButton style={{ marginRight: 8 }} />
                 {SUGGESTION_CHIPS.slice(0, 6).map((chip) => (
                   <TouchableOpacity
                     key={chip.id}
