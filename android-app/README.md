@@ -49,3 +49,14 @@ address bar comes back (assetlinks no longer matches).
 Build an app bundle with `./gradlew bundleRelease`. If you use Play App Signing, add Google's
 signing-key SHA-256 (Play Console → App integrity) to the server's `ANDROID_APP_SHA256` environment
 variable (comma separated) so `assetlinks.json` trusts both keys.
+
+## Updates
+
+- **Website changes reach the app by themselves.** The app shows the live website, with the same
+  auto-update as the installed web app: after a deploy, open apps pick up the new version on their own.
+- **New app versions (rare):** only needed when something in this folder changes (icon, name, domain).
+  Raise `versionCode` (and `versionName`) in `twa.properties`, run `scripts/build-apk.sh` with the
+  same key, commit and deploy. Apps that are already installed show "App update available"
+  (Update now / Later) and install the new APK over the old one, keeping the patient's login and data.
+- **Making an update required:** set `ANDROID_APP_MIN_VERSION_CODE` on the server (e.g. `2`).
+  Older apps then show "Please update the eHealth AI app" and can't be used until they update.

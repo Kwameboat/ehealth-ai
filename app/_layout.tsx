@@ -3,6 +3,7 @@ import { Slot } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import AndroidAppUpdate from '../SRC/Components/AndroidAppUpdate';
 import PwaInstallPrompt from '../SRC/Components/PwaInstallPrompt';
 import { AuthProvider } from '../SRC/Context/AuthContext';
 import { ThemeProvider } from '../SRC/Context/ThemeContext';
@@ -38,6 +39,7 @@ export default function RootLayout() {
             <AuthProvider>
               <Slot />
               <PwaInstallPrompt />
+              <AndroidAppUpdate />
             </AuthProvider>
           </ThemeProvider>
         </NavigationContainer>

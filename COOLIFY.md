@@ -175,6 +175,10 @@ offers the Android app file instead (`/download/android`, built from `android-ap
 this site full screen, so deploys update it automatically. See `android-app/README.md` to rebuild it
 (for example when you change the domain). For Google Play, set `ANDROID_APP_SHA256` as described there.
 
+Updates: website deploys reach the app automatically (same auto-update as the web app). When a new APK
+version is deployed, installed apps offer "Update now". Set `ANDROID_APP_MIN_VERSION_CODE` to make
+older apps update before they can be used. Details: android-app/README.md.
+
 ### Notes
 
 - Run **one** instance. SQLite is file-based, so don't scale the service to more than one replica.

@@ -1,7 +1,8 @@
 /**
  * The Android app (android-app/, a Trusted Web Activity that opens this site full screen).
  *  - GET /download/android        → the APK file (fallback when the browser's one-tap install isn't available)
- *  - GET /android-app.json         → version, size and checksum, for the install screen
+ *  - GET /android-app.json         → version, size and checksum, for the install screen and the in-app
+ *                                    update prompt (ANDROID_APP_MIN_VERSION_CODE forces older apps to update)
  *  - GET /.well-known/assetlinks.json → proves this site trusts the app, so Chrome hides the address bar
  * android-app/scripts/build-apk.sh writes downloads/ehealth-ai.apk and downloads/android-app.json.
  * Extra signing-key fingerprints (e.g. Google Play App Signing) can be added with ANDROID_APP_SHA256
@@ -54,6 +55,8 @@ function mount(app) {
       packageName: m.packageName || null,
       versionName: m.versionName || null,
       versionCode: m.versionCode || null,
+      // Installed apps older than this must update before continuing (ANDROID_APP_MIN_VERSION_CODE).
+      minVersionCode: Math.min(parseInt(process.env.ANDROID_APP_MIN_VERSION_CODE, 10) || 0, m.versionCode || 0) || null,
       size: m.size || null,
       sha256: m.apkSha256 || null,
       builtAt: m.builtAt || null,

@@ -25,6 +25,9 @@ android {
     namespace 'gh.ehealthai.app'
     compileSdk 36
 
+    // The start URL tells the site which app version is installed (app_v), so it can offer app updates.
+    def startUrl = "https://${twa.hostName}${twa.startPath}${twa.startPath.contains('?') ? '&' : '?'}app_v=${twa.versionCode}"
+
     defaultConfig {
         applicationId twa.applicationId
         minSdk 23
@@ -34,7 +37,7 @@ android {
 
         manifestPlaceholders = [
             hostName        : twa.hostName,
-            defaultUrl      : "https://${twa.hostName}${twa.startPath}",
+            defaultUrl      : startUrl,
             launcherName    : twa.launcherName,
         ]
         resValue 'string', 'appName', twa.appName

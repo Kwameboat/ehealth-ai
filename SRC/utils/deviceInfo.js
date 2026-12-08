@@ -64,10 +64,23 @@ export function isAndroidApp() {
     if (/[?&]source=android-app\b/.test(window.location.search) || /android-app:\/\/gh\.ehealthai\.app/.test(document.referrer || '')) {
       sessionStorage.setItem('eh_android_app', '1');
       localStorage.setItem('@pwa_user_installed', 'true');
+      // app_v = the installed app's versionCode (app 1.0.0 didn't send it).
+      const v = parseInt(new URLSearchParams(window.location.search).get('app_v'), 10);
+      sessionStorage.setItem('eh_android_app_v', String(v > 0 ? v : sessionStorage.getItem('eh_android_app_v') || 1));
     }
     return sessionStorage.getItem('eh_android_app') === '1';
   } catch {
     return false;
+  }
+}
+
+/** versionCode of the installed Android app, or 0 when not inside it. */
+export function androidAppVersion() {
+  if (!isAndroidApp()) return 0;
+  try {
+    return parseInt(sessionStorage.getItem('eh_android_app_v'), 10) || 1;
+  } catch {
+    return 1;
   }
 }
 
