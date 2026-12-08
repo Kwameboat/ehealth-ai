@@ -1,0 +1,295 @@
+/**
+ * Spoken replies in Ghanaian languages via the GhanaNLP Khaya TTS API.
+ *
+ * Khaya scored at or near the top for Asante Twi, Fante, Ewe, Ga and Dagbani in
+ * GhanaNLP's open nsanku TTS benchmark, and is the only option that is good in
+ * Ga. It is a hosted API, so it runs on a small CPU server.
+ *
+ * Audio is cached on disk by (language, voice, text): replaying a message costs
+ * nothing.
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { getDefaultDataPath } = require('../db/resolveDbPath');
+const { getKhayaApiKey } = require('./settings');
+
+const API_URL = process.env.KHAYA_TTS_URL || 'https://translation-api.ghananlp.org/tts/v2/synthesize';
+
+/** App language id → Khaya language code. */
+const KHAYA_LANGS = { tw: 'twi', fat: 'fat', ee: 'ewe', gaa: 'gaa', dag: 'dag' };
+const VOICES = ['female', 'male_low', 'male_high'];
+const CHUNK_CHARS = Number(process.env.KHAYA_TTS_CHUNK_CHARS) || 380;
+const MAX_TEXT_CHARS = 2400;
+const CACHE_DIR = path.join(path.dirname(getDefaultDataPath()), 'tts-cache');
+const CACHE_MAX_BYTES = 250 * 1024 * 1024;
+
+const inflight = new Map();
+
+function isConfigured() {
+  return !!getKhayaApiKey();
+}
+
+function supportedLanguages() {
+  return Object.keys(KHAYA_LANGS);
+}
+
+/** What to read aloud: the reply without markdown, links, emoji or the English backup line. */
+function speakableText(text) {
+  let t = String(text || '');
+  t = t.split(/\n\s*(?:\*\*)?In English(?:\*\*)?\s*:/i)[0];
+  t = t.split(/\n\s*Sources?\s*:/i)[0];
+  // Long bracketed asides are usually an English translation of what came before.
+  t = t.replace(/\(([^()]{40,})\)/g, (m, inner) => (/\b(the|you|and|is|are|have|this|your|please|it)\b/i.test(inner) ? ' ' : m));
+  t = t
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_#`>|~]+/g, ' ')
+    .replace(/^\s*[-•·]\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/\p{Extended_Pictographic}|️|‍/gu, ' ')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/([.!?:;,])\s*\.(?=\s|$)/g, '$1')
+    .replace(/\.\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return t.slice(0, MAX_TEXT_CHARS);
+}
+
+/** Split into pieces under the API's per-request limit, at sentence breaks where possible. */
+function chunkText(text, max = CHUNK_CHARS) {
+  const sentences = text.match(/[^.!?;:]+[.!?;:]*\s*/g) || [text];
+  const out = [];
+  let cur = '';
+  const push = () => {
+    if (cur.trim()) out.push(cur.trim());
+    cur = '';
+  };
+  for (const s of sentences) {
+    if (s.length > max) {
+      push();
+      const words = s.split(/\s+/);
+      for (const w of words) {
+        if ((cur + ' ' + w).length > max) push();
+        cur += (cur ? ' ' : '') + w;
+      }
+      push();
+    } else if ((cur + s).length > max) {
+      push();
+      cur = s;
+    } else {
+      cur += s;
+    }
+  }
+  push();
+  return out;
+}
+
+function sniffAudio(buf) {
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+  if (buf.length >= 3 && (buf.toString('ascii', 0, 3) === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0))) return 'audio/mpeg';
+  if (buf.length >= 4 && buf.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg';
+  return null;
+}
+
+/** Join WAV files that share a format (as one voice's clips do). */
+function concatWav(buffers) {
+  const parsed = buffers.map((buf) => {
+    let off = 12;
+    let fmt = null;
+    let data = null;
+    while (off + 8 <= buf.length) {
+      const id = buf.toString('ascii', off, off + 4);
+      const size = buf.readUInt32LE(off + 4);
+      const body = buf.subarray(off + 8, Math.min(buf.length, off + 8 + size));
+      if (id === 'fmt ') fmt = body;
+      else if (id === 'data') data = body;
+      off += 8 + size + (size % 2);
+    }
+    return { fmt, data };
+  });
+  const first = parsed[0];
+  if (!first?.fmt || !first?.data) return buffers[0];
+  const same = parsed.filter((p) => p.fmt && p.data && p.fmt.equals(first.fmt));
+  // A short pause between pieces sounds more natural.
+  const byteRate = first.fmt.readUInt32LE(8);
+  const blockAlign = first.fmt.readUInt16LE(12) || 2;
+  const gapBytes = Math.floor((byteRate * 0.25) / blockAlign) * blockAlign;
+  const parts = [];
+  same.forEach((p, i) => {
+    if (i) parts.push(Buffer.alloc(gapBytes));
+    parts.push(p.data);
+  });
+  const data = Buffer.concat(parts);
+  const header = Buffer.alloc(12);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(4 + 8 + first.fmt.length + 8 + data.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  const fmtHead = Buffer.alloc(8);
+  fmtHead.write('fmt ', 0, 'ascii');
+  fmtHead.writeUInt32LE(first.fmt.length, 4);
+  const dataHead = Buffer.alloc(8);
+  dataHead.write('data', 0, 'ascii');
+  dataHead.writeUInt32LE(data.length, 4);
+  return Buffer.concat([header, fmtHead, first.fmt, dataHead, data]);
+}
+
+class SpeechError extends Error {
+  constructor(message, status = 502, code = 'TTS_FAILED') {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function callKhaya(text, language, voice) {
+  const key = getKhayaApiKey();
+  if (!key) throw new SpeechError('Ghanaian speech is not set up yet.', 503, 'TTS_NOT_CONFIGURED');
+  const attempt = async (withVoice) => {
+    const body = { text, language, format: 'wav' };
+    if (withVoice && voice) body.speaker_id = voice;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60_000);
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { status: res.status, buf, type: res.headers.get('content-type') || '' };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let r = await attempt(true);
+  if ((r.status === 400 || r.status === 422) && voice) r = await attempt(false); // voice not offered for this language
+  if (r.status === 429 || r.status >= 500) {
+    await new Promise((ok) => setTimeout(ok, 1200));
+    r = await attempt(true);
+  }
+  if (r.status === 401 || r.status === 403) {
+    console.warn('[tts] Khaya rejected the key:', r.status, r.buf.toString('utf8', 0, 200));
+    throw new SpeechError('The Ghanaian voice service rejected the key. Check it in Admin → Settings & Keys.', 503, 'TTS_KEY_REJECTED');
+  }
+  if (r.status === 429) throw new SpeechError('The voice service is busy. Please try again in a minute.', 429, 'TTS_BUSY');
+  if (r.status !== 200) {
+    console.warn('[tts] Khaya error', r.status, r.buf.toString('utf8', 0, 300));
+    throw new SpeechError('Could not create the audio. Please try again.', 502);
+  }
+
+  // Some deployments return JSON with base64 audio or a link rather than bytes.
+  if (/json/i.test(r.type)) {
+    const j = JSON.parse(r.buf.toString('utf8'));
+    const b64 = j.audio || j.audio_content || j.audioContent || j.data;
+    if (typeof b64 === 'string' && b64.length > 100) return Buffer.from(b64.replace(/^data:[^,]+,/, ''), 'base64');
+    const url = j.url || j.audio_url || j.audioUrl;
+    if (typeof url === 'string' && /^https:\/\//.test(url)) {
+      const a = await fetch(url);
+      return Buffer.from(await a.arrayBuffer());
+    }
+    throw new SpeechError('The voice service sent an unexpected reply.', 502);
+  }
+  return r.buf;
+}
+
+function cacheFile(language, voice, text) {
+  const h = crypto.createHash('sha256').update(`${language}|${voice}|${text}`).digest('hex').slice(0, 32);
+  return path.join(CACHE_DIR, `${h}.bin`);
+}
+
+function pruneCache() {
+  try {
+    const files = fs
+      .readdirSync(CACHE_DIR)
+      .map((f) => {
+        const p = path.join(CACHE_DIR, f);
+        const st = fs.statSync(p);
+        return { p, size: st.size, t: st.atimeMs || st.mtimeMs };
+      })
+      .sort((a, b) => a.t - b.t);
+    let total = files.reduce((n, f) => n + f.size, 0);
+    for (const f of files) {
+      if (total <= CACHE_MAX_BYTES) break;
+      fs.unlinkSync(f.p);
+      total -= f.size;
+    }
+  } catch {
+    /* cache is best-effort */
+  }
+}
+
+/**
+ * Speak `text` in `lang` (an app language id: tw, fat, ee, gaa, dag).
+ * Returns { audio: Buffer, contentType, cached }.
+ */
+async function synthesize(text, lang, voice = 'female', { allowNew = true } = {}) {
+  const language = KHAYA_LANGS[lang];
+  if (!language) throw new SpeechError('That language does not have a voice yet.', 400, 'TTS_LANGUAGE');
+  const v = VOICES.includes(voice) ? voice : 'female';
+  const clean = speakableText(text);
+  if (!clean) throw new SpeechError('Nothing to read aloud.', 400, 'TTS_EMPTY');
+
+  const file = cacheFile(language, v, clean);
+  try {
+    const audio = fs.readFileSync(file);
+    const now = new Date();
+    fs.utimes(file, now, now, () => {});
+    return { audio, contentType: sniffAudio(audio) || 'audio/wav', cached: true };
+  } catch {
+    /* not cached */
+  }
+
+  if (inflight.has(file)) return inflight.get(file);
+  if (!allowNew) {
+    throw new SpeechError('You have played a lot of audio this hour. Please try again a little later.', 429, 'TTS_LIMIT');
+  }
+  const job = (async () => {
+    const chunks = chunkText(clean);
+    const results = new Array(chunks.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < chunks.length) {
+        const i = next++;
+        results[i] = await callKhaya(chunks[i], language, v);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, worker));
+
+    const kinds = results.map(sniffAudio);
+    let audio;
+    if (kinds.every((k) => k === 'audio/wav')) audio = results.length > 1 ? concatWav(results) : results[0];
+    else if (kinds.every((k) => k === 'audio/mpeg')) audio = Buffer.concat(results);
+    else audio = results[0];
+    const contentType = sniffAudio(audio) || 'audio/wav';
+
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      fs.writeFileSync(file, audio);
+      pruneCache();
+    } catch (err) {
+      console.warn('[tts] cache write failed:', err.message);
+    }
+    return { audio, contentType, cached: false };
+  })();
+  inflight.set(file, job);
+  try {
+    return await job;
+  } finally {
+    inflight.delete(file);
+  }
+}
+
+module.exports = {
+  synthesize,
+  isConfigured,
+  supportedLanguages,
+  speakableText,
+  chunkText,
+  concatWav,
+  SpeechError,
+  KHAYA_LANGS,
+};

@@ -1,7 +1,7 @@
 const { getDb, now } = require('../db/init');
 const { DEFAULT_GEMINI_MODEL, normalizeGeminiModel } = require('./geminiModels');
 
-const SECRET_KEYS = ['gemini_api_key', 'openrouter_api_key', 'paystack_secret_key', 'paystack_public_key'];
+const SECRET_KEYS = ['gemini_api_key', 'openrouter_api_key', 'paystack_secret_key', 'paystack_public_key', 'khaya_api_key'];
 const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5';
 
 function getSetting(key, fallback = null) {
@@ -54,6 +54,11 @@ function cleanKey(value) {
 
 function getGeminiApiKey() {
   return cleanKey(getSetting('gemini_api_key')) || cleanKey(process.env.GEMINI_API_KEY);
+}
+
+/** GhanaNLP Khaya key: speech in Twi, Fante, Ewe, Ga and Dagbani. */
+function getKhayaApiKey() {
+  return cleanKey(getSetting('khaya_api_key')) || cleanKey(process.env.KHAYA_API_KEY) || cleanKey(process.env.KHAYA_API);
 }
 
 function getGeminiModel() {
@@ -155,6 +160,7 @@ module.exports = {
   getGeminiApiKey,
   getGeminiModel,
   getOpenRouterApiKey,
+  getKhayaApiKey,
   getOpenRouterModel,
   getOpenRouterVisionModel,
   getAiProvider,

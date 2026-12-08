@@ -21,7 +21,9 @@ import ChatInputBar from '../Components/ChatInputBar';
 import ResponsiveContainer from '../Components/ResponsiveContainer';
 import LanguageButton from '../Components/LanguagePicker';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
-import { languageById } from '../services/chatLanguage';
+import ListenButton from '../Components/ListenButton';
+import { languageById, useChatLanguage } from '../services/chatLanguage';
+import { isGhanaLang, loadGhanaVoiceStatus, stopSpeaking } from '../services/replySpeech';
 import { AI_ASSISTANT_NAME, getUserFirstName } from '../constants/branding';
 import { SMART_WELCOME, SUGGESTION_CHIPS } from '../constants/smartAssistant';
 import { useAuth } from '../Context/AuthContext';
@@ -50,7 +52,7 @@ function createMessage(role, text, attachment = null, status = 'sent', actions =
 }
 
 function welcomeMessage(firstName) {
-  return createMessage('assistant', SMART_WELCOME(firstName));
+  return { ...createMessage('assistant', SMART_WELCOME(firstName)), lang: 'en' };
 }
 
 export default function MedicalChatScreen({ navigation, route }) {
@@ -61,6 +63,16 @@ export default function MedicalChatScreen({ navigation, route }) {
   const firstName = getUserFirstName(user);
   const initialMessage = route.params?.initialMessage;
   const [messages, setMessages] = useState([welcomeMessage(firstName)]);
+  const [chatLang] = useChatLanguage();
+  const [ghanaVoice, setGhanaVoice] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadGhanaVoiceStatus().then((st) => alive && setGhanaVoice(!!st?.enabled));
+    return () => {
+      alive = false;
+      stopSpeaking();
+    };
+  }, []);
   const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -246,7 +258,7 @@ export default function MedicalChatScreen({ navigation, route }) {
       const msgId = retryPayload?.messageId || userMessage.id;
       setMessages((prev) => {
         const updated = prev.map((m) => (m.id === msgId ? { ...m, status: 'sent' } : m));
-        return [...updated, createMessage('assistant', reply, null, 'sent', actions?.length ? actions : null)];
+        return [...updated, { ...createMessage('assistant', reply, null, 'sent', actions?.length ? actions : null), lang: chatLang }];
       });
     } catch (e) {
       const msgId = retryPayload?.messageId || userMessage.id;
@@ -375,6 +387,14 @@ export default function MedicalChatScreen({ navigation, route }) {
               ))}
             </View>
           ) : null}
+          {!isUser && item.text && item.role === 'assistant' ? (() => {
+            const lang = item.lang || chatLang;
+            if (isGhanaLang(lang)) {
+              if (!ghanaVoice || Platform.OS !== 'web') return null;
+              return <ListenButton id={item.id} text={item.text} lang={lang} label={`Listen in ${languageById(lang).name}`} />;
+            }
+            return <ListenButton id={item.id} text={item.text} lang={lang} />;
+          })() : null}
           {isUser && item.status === 'failed' ? (
             <TouchableOpacity
               style={styles.retryBtn}
@@ -418,7 +438,7 @@ export default function MedicalChatScreen({ navigation, route }) {
                   id === 'auto'
                     ? `Okay! I'll reply in whatever language you write in.`
                     : `Okay! I'll reply in ${l.name} from now on. You can type in ${l.name} or English.`;
-                setMessages((prev) => [...prev, { id: `lang-${Date.now()}`, role: 'assistant', text: note }]);
+                setMessages((prev) => [...prev, { id: `lang-${Date.now()}`, role: 'assistant', text: note, lang: 'en' }]);
               }}
             />
           </View>

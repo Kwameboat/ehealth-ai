@@ -333,6 +333,7 @@ app.use('/api/admin/whatsapp', requireAdminAuth, whatsappAdminRouter);
 
 app.use('/api/auth', requireAppAuth, authRoutes);
 app.use('/api', requireAppAuth, userRoutes);
+app.use('/api', requireAppAuth, require('./routes/tts'));
 app.use('/api', requireAppAuth, aiRoutes);
 app.use('/api/payments', requireAppAuth, paymentRoutes);
 app.use('/api/emergency', requireAppAuth, emergencyRoutes);

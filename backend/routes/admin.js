@@ -9,6 +9,7 @@ const {
   getSetting,
   getGeminiApiKey,
   getOpenRouterApiKey,
+  getKhayaApiKey,
   getOpenRouterModel,
   getOpenRouterVisionModel,
   getAiProvider,
@@ -305,6 +306,8 @@ router.get('/integrations', (req, res) => {
     aiConfigured: !!getAiApiKey(),
     activeModel: getActiveAiModel(),
     geminiConfigured: !!getGeminiApiKey(),
+    khayaConfigured: !!getKhayaApiKey(),
+    khayaKeyPreview: getKhayaApiKey() ? `${getKhayaApiKey().slice(0, 4)}••••` : '',
     openrouterConfigured: !!getOpenRouterApiKey(),
     openrouterModel: getOpenRouterModel(),
     openrouterVisionModel: getOpenRouterVisionModel(),
@@ -330,6 +333,7 @@ router.put('/integrations', (req, res) => {
     openrouterModel,
     openrouterVisionModel,
     aiProvider,
+    khayaApiKey,
   } = req.body || {};
 
   if (openrouterApiKey !== undefined && !isMaskedSecret(openrouterApiKey)) {
@@ -346,6 +350,9 @@ router.put('/integrations', (req, res) => {
     setSetting('ai_provider', aiProvider === 'auto' ? '' : aiProvider);
   }
 
+  if (khayaApiKey !== undefined && !isMaskedSecret(khayaApiKey)) {
+    setSetting('khaya_api_key', khayaApiKey.trim());
+  }
   if (geminiApiKey !== undefined && !isMaskedSecret(geminiApiKey)) {
     setSetting('gemini_api_key', geminiApiKey.trim());
   }
@@ -364,6 +371,8 @@ router.put('/integrations', (req, res) => {
     aiProvider: getAiProvider(),
     aiConfigured: !!getAiApiKey(),
     activeModel: getActiveAiModel(),
+    khayaConfigured: !!getKhayaApiKey(),
+    khayaKeyPreview: getKhayaApiKey() ? `${getKhayaApiKey().slice(0, 4)}••••` : '',
     openrouterConfigured: !!getOpenRouterApiKey(),
     geminiConfigured: !!getGeminiApiKey(),
     paystackConfigured: paystackOk(),
@@ -403,6 +412,8 @@ router.get('/system-status', (req, res) => {
     aiProvider: getAiProvider(),
     aiConfigured: !!getAiApiKey(),
     geminiConfigured: !!getGeminiApiKey(),
+    khayaConfigured: !!getKhayaApiKey(),
+    khayaKeyPreview: getKhayaApiKey() ? `${getKhayaApiKey().slice(0, 4)}••••` : '',
     openrouterConfigured: !!getOpenRouterApiKey(),
     appSecretConfigured: !!require('../services/runtimeSecrets').getAppApiSecret(),
     jwtConfigured: !!process.env.JWT_SECRET,

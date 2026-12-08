@@ -24,6 +24,8 @@ import {
 import Icon from "react-native-vector-icons/MaterialCommunityIcons";
 
 import { generateContent } from '../services/geminiClient';
+import { languageById, loadChatLanguage } from '../services/chatLanguage';
+import { isGhanaLang, loadGhanaVoiceStatus, speakReply, stopSpeaking } from '../services/replySpeech';
 
 const MAX_TURNS = 30;
 
@@ -47,7 +49,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   useEffect(() => {
     return () => {
       // Stop all speech and recognition when component unmounts
-      Speech.stop();
+      stopSpeaking();
       if (ExpoSpeechRecognitionModule && ExpoSpeechRecognitionModule.stop) {
         ExpoSpeechRecognitionModule.stop();
       }
@@ -65,7 +67,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
         return true;
       }
       // Stop speech and recognition before going back
-      Speech.stop();
+      stopSpeaking();
       if (ExpoSpeechRecognitionModule && ExpoSpeechRecognitionModule.stop) {
         ExpoSpeechRecognitionModule.stop();
       }
@@ -83,7 +85,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
     const greet =
       "Hello, I'm your medical voice assistant. How can I care for you today?";
     appendAssistant(greet);
-    speak(greet);
+    speak(greet, "en");
   }, []);
 
   // --- Animations ---
@@ -211,7 +213,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
         Alert.alert("Permission Needed", "Microphone access is required.");
         return;
       }
-      Speech.stop();
+      stopSpeaking();
       setTranscript("");
       transcriptRef.current = "";
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
@@ -241,8 +243,21 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   };
 
   // --- TTS ---
-  const speak = (text) => {
-    Speech.stop();
+  const speak = async (text, forceLang = null) => {
+    stopSpeaking();
+    const lang = forceLang || (await loadChatLanguage());
+    if (isGhanaLang(lang) && Platform.OS === "web") {
+      const st = await loadGhanaVoiceStatus();
+      if (st?.enabled) {
+        setIsSpeaking(true);
+        try {
+          await speakReply({ id: `voice-${Date.now()}`, text, lang });
+        } finally {
+          setIsSpeaking(false);
+        }
+        return;
+      }
+    }
     Speech.speak(text, {
       language: "en-US",
       rate: 0.95,
@@ -268,8 +283,13 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
         parts: [{ text: m.text }],
       }));
 
+      const lang = await loadChatLanguage();
+      const langNote =
+        lang && lang !== "auto" && lang !== "en"
+          ? `\n\nThe person chose ${languageById(lang).name} in the app. Reply only in ${languageById(lang).name}, in short spoken sentences with no lists or symbols, even if they speak English, unless they ask to switch.`
+          : "";
       const contents = [
-        { role: "user", parts: [{ text: systemPreamble }] },
+        { role: "user", parts: [{ text: systemPreamble + langNote }] },
         ...recent,
         { role: "user", parts: [{ text: userText }] },
       ];
@@ -359,7 +379,7 @@ const MedicalVoiceAssistantScreen = ({ navigation }) => {
   // Handle navigation back with cleanup
   const handleBack = () => {
     // Stop all speech and recognition
-    Speech.stop();
+    stopSpeaking();
     if (ExpoSpeechRecognitionModule && ExpoSpeechRecognitionModule.stop) {
       ExpoSpeechRecognitionModule.stop();
     }

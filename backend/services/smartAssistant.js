@@ -145,6 +145,8 @@ function languageInstruction(language) {
   let text = `\n\nReply language: the person chose ${l.name} in the app. Always reply in ${l.how}, even if they write in English or another language, unless they ask you to switch. Keep common medical words as people say them locally (malaria, paracetamol, BP, NHIS, hospital) and keep sentences short and simple.`;
   if (NEEDS_ENGLISH_BACKUP.has(language)) {
     text += ` After your ${l.name} reply, add the key advice again in one or two simple English sentences on a new line starting with "In English:", so nothing important is lost.`;
+  } else if (language !== 'en') {
+    text += ` Do not add an English translation (in brackets or otherwise): the reply may be read aloud by a ${l.name} voice.`;
   }
   return text;
 }

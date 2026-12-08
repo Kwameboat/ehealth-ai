@@ -40,6 +40,10 @@ loadSettings = async function () {
           </select>
         </div>
       </div>
+      <div class="panel"><h3>Ghanaian voices (GhanaNLP Khaya)</h3>
+        <p class="muted" style="font-size:0.8rem;margin-bottom:10px">Lets Agyenim speak replies aloud in Twi, Fante, Ewe, Ga and Dagbani. Get a key at translation.ghananlp.org (Profile → subscription key). ${integrations.khayaConfigured ? `Current: <code>${escapeHtml(integrations.khayaKeyPreview || 'set')}</code>` : 'Not set — Ghanaian speech is off.'}</p>
+        <div class="form-row"><label>Subscription key</label><input type="password" id="khaya-key" placeholder="Khaya subscription key" autocomplete="new-password" /></div>
+      </div>
       <div class="panel"><h3>Google Gemini (direct)</h3>
         <p class="muted" style="font-size:0.8rem;margin-bottom:10px">From aistudio.google.com/apikey</p>
         <div class="form-row"><label>API key</label><input type="password" id="gemini-key" placeholder="AIza…" autocomplete="new-password" /></div>
@@ -73,6 +77,8 @@ loadSettings = async function () {
     body.aiProvider = document.getElementById('ai-provider').value;
     const ork = document.getElementById('openrouter-key').value.trim();
     if (ork) body.openrouterApiKey = ork;
+    const kk = document.getElementById('khaya-key').value.trim();
+    if (kk) body.khayaApiKey = kk;
     const gk = document.getElementById('gemini-key').value.trim();
     const sk = document.getElementById('paystack-secret').value.trim();
     const pk = document.getElementById('paystack-public').value.trim();
@@ -80,7 +86,7 @@ loadSettings = async function () {
     if (sk) body.paystackSecretKey = sk;
     if (pk) body.paystackPublicKey = pk;
     const r = await api('/integrations', { method: 'PUT', body: JSON.stringify(body) });
-    alert(`Saved.\nAI: ${r.aiConfigured ? `${(r.aiProvider || '').toUpperCase()} — ${r.activeModel}` : 'Not configured'}\nPaystack: ${r.paystackConfigured ? 'Connected' : 'Not configured'}`);
+    alert(`Saved.\nAI: ${r.aiConfigured ? `${(r.aiProvider || '').toUpperCase()} — ${r.activeModel}` : 'Not configured'}\nPaystack: ${r.paystackConfigured ? 'Connected' : 'Not configured'}\nGhanaian voices: ${r.khayaConfigured ? 'On' : 'Off'}`);
     loadSettings();
   };
 
