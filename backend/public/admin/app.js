@@ -362,6 +362,7 @@ function showPage(name) {
     banner.classList.add('hidden');
   }
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
+  document.querySelector(`.sidebar-nav .nav-item[data-page="${name}"]`)?.scrollIntoView({ block: 'nearest' });
   document.querySelectorAll('.page').forEach((p) => p.classList.add('hidden'));
   document.getElementById(`page-${name}`).classList.remove('hidden');
   document.getElementById('page-title').textContent = PAGE_TITLES[name] || name;

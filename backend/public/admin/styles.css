@@ -1055,3 +1055,17 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 .bk-steps li { margin-bottom: 8px; }
 .bk-steps code, .panel-head code, .pv-grid code { font-size: 0.78rem; background: rgba(148, 163, 184, 0.12); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
 .panel-head a { color: var(--primary); }
+
+/* ---- Scrollable sidebar menu: logo stays on top, Emergency/Logout stay at the bottom ---- */
+.sidebar { overflow-y: auto; overscroll-behavior: contain; }
+.sidebar-brand, .sidebar-footer { flex-shrink: 0; }
+.sidebar-nav {
+  flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 -6px; padding: 0 6px 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+.sidebar-nav .nav-item { flex-shrink: 0; }
+.sidebar-nav::-webkit-scrollbar { width: 6px; }
+.sidebar-nav::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 6px; }
+.sidebar-nav::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+.sidebar-footer { padding-top: 12px; border-top: 1px solid var(--border); margin-top: 8px; }
