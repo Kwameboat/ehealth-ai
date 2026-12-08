@@ -192,6 +192,10 @@ function createWrapper(SQL, dbPath) {
 
   return {
     flush,
+    /** Consistent copy of the whole database, taken between queued writes. */
+    snapshot() {
+      return runSerialized(() => Buffer.from(rawDb.export()));
+    },
     setDeferPersist(value) {
       deferPersist = !!value;
       if (!deferPersist && dirty) persist();
@@ -262,4 +266,4 @@ async function openDatabase(dbPath) {
   return createWrapper(SQL, dbPath);
 }
 
-module.exports = { openDatabase, findWasmPath, quarantineCorruptDb };
+module.exports = { openDatabase, findWasmPath, quarantineCorruptDb, loadSqlModule };

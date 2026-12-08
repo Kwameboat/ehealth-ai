@@ -120,6 +120,8 @@ const PREFIX_MODULES = [
   ['/whatsapp', 'whatsapp'],
   ['/integrations', 'settings'],
   ['/activity', 'activity'],
+  ['/privacy', 'settings'],
+  ['/backups', 'owner'],
 ];
 
 /** Which settings keys each module may change through PUT /settings. */

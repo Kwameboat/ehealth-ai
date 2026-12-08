@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   deleteMe,
+  saveConsent,
   fetchMe,
   isBackendConfigured,
   loginUser,
@@ -135,8 +137,23 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
+  /** Patient agrees to the privacy notice (and optional choices). */
+  const acceptConsent = async (optional, source) => {
+    await saveConsent({ accepted: true, optional, source });
+    const me = await fetchMe();
+    setUser(me.user);
+    if (token) await saveSession(token, me.user);
+    return me.user;
+  };
+
   const deleteAccount = async (password) => {
     await deleteMe({ password });
+    // Chats and drafts live only on this device: remove them too.
+    try {
+      await AsyncStorage.multiRemove(['@ehealth_smart_chat_v2', '@ehealth_recent_chats_v1', 'ehealth_pending_payment_ref']);
+    } catch {
+      /* ignore */
+    }
     await clearSession();
     setToken(null);
     setUser(null);
@@ -156,6 +173,7 @@ export function AuthProvider({ children }) {
       refreshUser,
       updateProfile,
       deleteAccount,
+      acceptConsent,
       updatePointsBalance,
     }),
     [user, token, loading, backendRequired, pointsEnabled]

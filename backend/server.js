@@ -314,6 +314,15 @@ function readAppVersion() {
   return appVersionCache.body;
 }
 
+app.get('/privacy', (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(require('./services/privacy').noticeHtml());
+  } catch (err) {
+    res.status(503).send('Privacy notice is loading — please refresh in a moment.');
+  }
+});
+
 app.get('/app-version.json', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
@@ -421,6 +430,9 @@ function onListen() {
   setTimeout(pruneActivity, 60 * 1000).unref();
   setInterval(pruneActivity, 24 * 3600 * 1000).unref();
 }
+
+// Automatic encrypted database backups (see services/backup.js and COOLIFY.md).
+require('./services/backup').startBackupScheduler();
 
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(sig, async () => {

@@ -154,6 +154,8 @@ const ROUTES = [
   ['POST', /^\/logout$/, null, 'account.signout', null, () => 'Signed out', 'auth'],
 
   ['GET', /^\/users\/([^/]+)$/, 'users', 'patient.view', ['patient', name.patient], ({ t }) => `Opened the patient record of ${q(t, 'a patient')}`, 'view'],
+  ['POST', /^\/users\/([^/]+)\/export$/, 'users', 'privacy.export', ['patient', name.patient], ({ t }) => `Downloaded all data of patient ${q(t, 'a patient')} (privacy request)`],
+  ['DELETE', /^\/users\/([^/]+)$/, 'users', 'privacy.delete', ['patient', name.patient], ({ res }) => `Deleted a patient's account and health data (privacy request${res?.ref ? `, ref ${res.ref}` : ''})`],
   ['PATCH', /^\/users\/([^/]+)$/, 'users', 'patient.update', ['patient', name.patient], ({ body, t }) => {
     if (body.isActive === false) return `Suspended patient ${q(t)}`;
     if (body.isActive === true && Object.keys(body).length === 1) return `Reactivated patient ${q(t)}`;
@@ -187,6 +189,15 @@ const ROUTES = [
       .map(([k]) => k.replace(/([A-Z])/g, ' $1').toLowerCase());
     return `Updated API keys & integrations: ${changed.join(', ') || 'no changes'}`;
   }],
+  ['POST', /^\/backups\/run$/, 'backups', 'backups.run', null, ({ res }) => `Ran a backup now${res?.backup?.name ? ` (${res.backup.name}${res.backup.remote ? ', sent off the server' : ', kept on the server only'})` : ''}`],
+  ['POST', /^\/backups\/test-restore$/, 'backups', 'backups.test', null, ({ res }) => `Tested restoring a backup${res?.result ? `: ${res.result.ok ? 'OK' : 'FAILED'}` : ''}`],
+  ['PUT', /^\/backups\/settings$/, 'backups', 'backups.settings', null, ({ body }) => {
+    const changed = Object.entries(body || {})
+      .filter(([, v]) => v !== undefined && v !== null && v !== '' && !String(v).includes('••••'))
+      .map(([k]) => k.replace(/([A-Z])/g, ' $1').toLowerCase());
+    return `Changed backup settings: ${changed.join(', ') || 'no changes'}`;
+  }],
+  ['GET', /^\/backups\/download$/, 'backups', 'backups.download', null, ({ req }) => `Downloaded backup file ${String(req?.query?.name || '').slice(0, 80)}`, 'view'],
   ['POST', /^\/ai-test$/, 'system', 'system.ai_test', null, () => 'Ran the AI connection test'],
 
   ['POST', /^\/point-packages$/, 'packages', 'packages.create', null, ({ body }) => `Added points package ${q(body.name)} (${body.points} points for ${body.priceMajor})`],
@@ -246,7 +257,7 @@ const AREA_NAMES = {
   'point-rules': 'AI & points rules', 'system-status': 'System status', 'point-packages': 'the Points shop',
   payments: 'Payments', doctors: 'Doctors', consultations: 'Consultations', broadcasts: 'Health broadcasts',
   'delivery-orders': 'Medicine delivery', 'home-visits': 'Home visits', whatsapp: 'WhatsApp',
-  settings: 'Settings', integrations: 'Settings & API keys', admins: 'Team & Access', activity: 'the Activity log',
+  settings: 'Settings', integrations: 'Settings & API keys', admins: 'Team & Access', activity: 'the Activity log', privacy: 'Privacy', backups: 'Backups',
 };
 
 const WA_WORDS = { connect: 'connected', logout: 'logged out', create: 'created', pair: 'paired', broadcast: 'sent a broadcast', config: 'changed settings', 'register-webhook': 'registered the webhook' };
@@ -307,6 +318,8 @@ function activityLogger(req, res, next) {
   res.on('finish', () => {
     if (!req.admin) return;
     const status = res.statusCode;
+    // An erased patient's name must not stay in the log.
+    if (def?.[3] === 'privacy.delete' && target && status < 400) target.name = null;
     if (method === 'GET' && status >= 400 && status !== 403) return;
     const outcome = status === 403 ? 'denied' : status >= 400 ? 'failed' : 'ok';
     // A team member added here: name them from the reply.
@@ -315,7 +328,7 @@ function activityLogger(req, res, next) {
     }
     let summary;
     try {
-      summary = def ? def[5]({ body, m: hit.m, t: target?.name, res: sent, status }) : `${method} ${path}`;
+      summary = def ? def[5]({ body, m: hit.m, t: target?.name, res: sent, status, req }) : `${method} ${path}`;
     } catch {
       summary = `${method} ${path}`;
     }

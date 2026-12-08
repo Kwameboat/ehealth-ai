@@ -83,3 +83,32 @@ export async function deleteMe({ password }) {
     body: JSON.stringify({ password }),
   });
 }
+
+// ---- Privacy & data ----
+
+/** Public privacy notice text and choices (no sign-in needed). */
+export async function fetchPrivacyNotice() {
+  return request('/api/privacy/notice', { method: 'GET' });
+}
+
+export async function fetchPrivacy() {
+  return request('/api/privacy', { method: 'GET', useUserAuth: true });
+}
+
+export async function saveConsent({ accepted, optional, source }) {
+  return request('/api/privacy/consent', {
+    method: 'PUT',
+    useUserAuth: true,
+    body: JSON.stringify({ accepted, optional, source }),
+  });
+}
+
+/** Everything the server stores about the signed-in patient. */
+export async function exportMyData() {
+  return request('/api/privacy/export', { method: 'GET', useUserAuth: true });
+}
+
+/** Full privacy notice web page. */
+export function privacyNoticeUrl() {
+  return `${getApiBase() || ''}/privacy`;
+}

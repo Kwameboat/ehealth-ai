@@ -27,6 +27,8 @@ import ProviderDashboardScreen from '../Screen/ProviderDashboardScreen';
 import JointMusclePainScreen from '../Screen/JointMusclePainScreen';
 import AccountScreen from '../Screen/AccountScreen';
 import AuthScreen from '../Screen/AuthScreen';
+import PrivacyConsentScreen from '../Screen/PrivacyConsentScreen';
+import PrivacyDataScreen from '../Screen/PrivacyDataScreen';
 import BuyPointsScreen from '../Screen/BuyPointsScreen';
 import BpTrackerScreen from '../Screen/BpTrackerScreen';
 import MedicalHomeScreen from '../Screen/MedicalHomeScreen';
@@ -86,15 +88,24 @@ const StackNavigation = () => {
     );
   }
 
+  // Patients must accept the privacy notice (again, if it changed) before using the app.
+  if (isAuthenticated && user?.consentRequired && user?.role !== 'provider') {
+    return <PrivacyConsentScreen />;
+  }
+
+  // After signing out from the consent screen the navigator mounts fresh: start at sign-in.
+  const startRoute = backendRequired && !isAuthenticated && initialRoute !== 'Onboarding' ? 'Auth' : initialRoute;
+
   return (
     <Stack.Navigator
-      initialRouteName={initialRoute}
+      initialRouteName={startRoute}
       screenOptions={{ headerShown: false }}
     >
       {/* Onboarding Screen - Only shown if hasn't been seen */}
       <Stack.Screen name="Onboarding" component={OnboardingScreen} />
       <Stack.Screen name="Auth" component={AuthScreen} />
       <Stack.Screen name="Account" component={AccountScreen} />
+      <Stack.Screen name="PrivacyData" component={PrivacyDataScreen} />
       <Stack.Screen name="BuyPoints" component={BuyPointsScreen} />
       {/* Main App Screens */}
       <Stack.Screen name="Allergies" component={AllergiesScreen} />

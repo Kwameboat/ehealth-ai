@@ -18,13 +18,15 @@ function sanitizeUser(row) {
     pointsBalance: row.points_balance,
     isActive: !!row.is_active,
     createdAt: row.created_at,
+    consentRequired: require('../services/privacy').needsConsent(row),
+    consentAcceptedBefore: Boolean(row.consent_version),
     ...require('../services/homeVisits').roleInfoForUser(row.id),
   };
 }
 
 router.post('/register', (req, res) => {
   try {
-    const { email, password, fullName } = req.body || {};
+    const { email, password, fullName, consent } = req.body || {};
     const normalizedEmail = (email || '').trim().toLowerCase();
     if (!normalizedEmail || !password || password.length < 6) {
       return res.status(400).json({ error: { message: 'Email and password (min 6 chars) required' } });
@@ -49,6 +51,10 @@ router.post('/register', (req, res) => {
 
     if (bonus > 0) {
       creditPoints(id, bonus, 'signup_bonus', `Welcome bonus: ${bonus} points`);
+    }
+    // New app versions send the patient's consent with sign-up; older ones ask right after.
+    if (consent && consent.accepted) {
+      require('../services/privacy').recordConsent(id, consent, req, 'signup');
     }
 
     const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);

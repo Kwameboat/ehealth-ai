@@ -18,6 +18,7 @@ import PasswordInput from '../Components/PasswordInput';
 import ThemeToggleButton from '../Components/ThemeToggleButton';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMedTheme } from '../hooks/useMedTheme';
+import { openPrivacyNotice } from './PrivacyConsentScreen';
 import { useAuth } from '../Context/AuthContext';
 import { resetToRoute } from '../utils/navigationHelpers';
 
@@ -44,6 +45,8 @@ const AuthScreen = () => {
       } else {
         signedIn = await register(email.trim(), password, fullName.trim() || undefined);
       }
+      // New patients see the privacy notice first (the app shows it in place of the screens).
+      if (signedIn?.consentRequired && signedIn?.role !== 'provider') return;
       // Health professionals go straight to their dashboard; patients to the normal home.
       resetToRoute(navigation, signedIn?.role === 'provider' ? 'ProviderDashboard' : 'MedicalHome');
     } catch (e) {
@@ -117,7 +120,15 @@ const AuthScreen = () => {
                 Health professional? Use the login your eHealth AI admin gave you — you'll go straight to your dashboard.
               </Text>
             </View>
-          ) : null}
+          ) : (
+            <Text style={[styles.switch, { fontSize: 12.5, opacity: 0.8, marginTop: 4 }]}>
+              Your health information stays private. After you sign up we'll show you how it is used —{' '}
+              <Text onPress={openPrivacyNotice} style={{ textDecorationLine: 'underline' }} accessibilityRole="link">
+                privacy notice
+              </Text>
+              .
+            </Text>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

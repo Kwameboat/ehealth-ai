@@ -1,10 +1,11 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { getDb, now } = require('../db/init');
+const { getDb, now, flushDb } = require('../db/init');
 const { requireUserAuth } = require('../middleware/userAuth');
 const { ensureRouteDatabase } = require('../middleware/requestDb');
 const { getAllRules } = require('../services/points');
 const { isPointsEnabled } = require('../services/settings');
+const privacy = require('../services/privacy');
 
 const router = express.Router();
 router.use((req, res, next) => ensureRouteDatabase(req, res, next, 15_000));
@@ -18,6 +19,8 @@ function sanitizeUser(row) {
     pointsBalance: row.points_balance,
     isActive: !!row.is_active,
     createdAt: row.created_at,
+    consentRequired: privacy.needsConsent(row),
+    consentAcceptedBefore: Boolean(row.consent_version),
     ...require('../services/homeVisits').roleInfoForUser(row.id),
   };
 }
@@ -33,6 +36,8 @@ router.get('/me', requireUserAuth, (req, res) => {
       phone: user.phone || null,
       pointsBalance: user.points_balance,
       isActive: !!user.is_active,
+      consentRequired: privacy.needsConsent(user),
+      consentAcceptedBefore: Boolean(user.consent_version),
       ...require('../services/homeVisits').roleInfoForUser(user.id),
     },
     pointsEnabled: isPointsEnabled(),
@@ -210,6 +215,40 @@ router.delete('/family-profiles/:id', requireUserAuth, (req, res) => {
   res.json({ success: true });
 });
 
+// ---- Privacy & data (Ghana Data Protection Act, 2012) ----
+
+/** The privacy notice and choices, for the consent screen. No sign-in needed. */
+router.get('/privacy/notice', (req, res) => {
+  res.json(privacy.noticeContent());
+});
+
+router.get('/privacy', requireUserAuth, (req, res) => {
+  res.json({ ...privacy.noticeContent(), consent: privacy.consentStatus(req.userId) });
+});
+
+router.put('/privacy/consent', requireUserAuth, (req, res) => {
+  try {
+    const { accepted, optional } = req.body || {};
+    const consent = privacy.recordConsent(req.userId, { accepted, optional }, req, req.body?.source === 'settings' ? 'settings' : 'app');
+    flushDb();
+    res.json({ consent });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: { message: e.message } });
+  }
+});
+
+/** "Download my data": everything stored about the patient, as JSON. */
+router.get('/privacy/export', requireUserAuth, (req, res) => {
+  try {
+    const data = privacy.exportUserData(req.userId, 'patient');
+    if (!data) return res.status(404).json({ error: { message: 'User not found' } });
+    res.setHeader('Content-Disposition', `attachment; filename="ehealth-my-data-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.json(data);
+  } catch (e) {
+    res.status(500).json({ error: { message: e.message } });
+  }
+});
+
 router.delete('/me', requireUserAuth, (req, res) => {
   try {
     const { password } = req.body || {};
@@ -218,16 +257,16 @@ router.delete('/me', requireUserAuth, (req, res) => {
     if (!user) return res.status(404).json({ error: { message: 'User not found' } });
 
     if (!password || !bcrypt.compareSync(password, user.password_hash)) {
-      return res.status(401).json({ error: { message: 'Password is required to delete your account' } });
+      return res.status(401).json({ error: { message: 'Enter your current password to delete your account.' } });
     }
 
-    const id = req.userId;
-    db.prepare('DELETE FROM point_transactions WHERE user_id = ?').run(id);
-    db.prepare('DELETE FROM usage_logs WHERE user_id = ?').run(id);
-    db.prepare('DELETE FROM payments WHERE user_id = ?').run(id);
-    db.prepare('DELETE FROM users WHERE id = ?').run(id);
-
-    res.json({ ok: true, message: 'Account deleted' });
+    privacy.deleteUserData(req.userId, 'patient');
+    flushDb();
+    res.json({
+      ok: true,
+      message:
+        'Your account and health information have been deleted. Payment records are kept for accounting without your name.',
+    });
   } catch (e) {
     res.status(500).json({ error: { message: e.message } });
   }

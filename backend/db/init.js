@@ -648,11 +648,46 @@ function resetDatabase() {
   initInFlight = null;
 }
 
+/**
+ * A restored backup waiting at `restore-pending-<db name>` next to the database (written by
+ * scripts/restore-backup.js --install) replaces the database at startup. The old file is kept
+ * next to it as `before-restore-<time>-<db name>`. (Names must not start with the database file
+ * name: startup cleans those up as leftovers.)
+ */
+function pendingRestorePath(dbPath = DB_PATH) {
+  return path.join(path.dirname(dbPath), `restore-pending-${path.basename(dbPath)}`);
+}
+
+function installPendingRestore() {
+  const pending = pendingRestorePath();
+  try {
+    if (!fs.existsSync(pending)) return;
+    const head = Buffer.alloc(16);
+    const fd = fs.openSync(pending, 'r');
+    fs.readSync(fd, head, 0, 16, 0);
+    fs.closeSync(fd);
+    if (head.toString('latin1', 0, 15) !== 'SQLite format 3') {
+      fs.renameSync(pending, `${pending}.invalid-${Date.now()}`);
+      console.error('[restore] pending restore file is not a SQLite database — skipped');
+      return;
+    }
+    if (fs.existsSync(DB_PATH)) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.renameSync(DB_PATH, path.join(path.dirname(DB_PATH), `before-restore-${stamp}-${path.basename(DB_PATH)}`));
+    }
+    fs.renameSync(pending, DB_PATH);
+    console.log('[restore] Restored database installed from backup');
+  } catch (err) {
+    console.error('[restore] could not install the restored database:', err.message);
+  }
+}
+
 async function initDatabase() {
   if (db) return;
   if (initInFlight) return initInFlight;
 
   initInFlight = (async () => {
+    installPendingRestore();
     db = await openDatabase(DB_PATH);
     if (typeof db.setDeferPersist === 'function') db.setDeferPersist(true);
     initSchema();
@@ -662,6 +697,7 @@ async function initDatabase() {
     seedWhatsAppSettings();
     migrateAdminColumns(db);
     require('../services/adminActivity').ensureActivityTable(db);
+    require('../services/privacy').ensurePrivacyTables(db);
     seedAdmin();
     const { ensureAdminUser } = require('../services/adminUser');
     ensureAdminUser();
@@ -693,4 +729,4 @@ function flushDb() {
   }
 }
 
-module.exports = { getDb, initDatabase, resetDatabase, flushDb, uuid, now, DB_PATH };
+module.exports = { getDb, initDatabase, resetDatabase, flushDb, uuid, now, DB_PATH, pendingRestorePath };

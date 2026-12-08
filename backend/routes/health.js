@@ -20,6 +20,8 @@ const { analyzeMedicineImage, analyzePrescriptionImage } = require('../services/
 const router = express.Router();
 router.use((req, res, next) => ensureRouteDatabase(req, res, next, 15_000));
 router.use(requireUserAuth);
+// Health records need consent; /api/consultations etc. also pass through this router.
+router.use('/health', require('../services/privacy').requireConsent);
 
 function handlePointsError(res, e, userId, featureKey) {
   if (e instanceof PointsError) {

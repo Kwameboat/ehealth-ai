@@ -267,10 +267,94 @@ router.get('/users/:id', (req, res) => {
       pointsBalance: user.points_balance,
       isActive: !!user.is_active,
       createdAt: user.created_at,
+      consent: require('../services/privacy').consentStatus(user.id),
     },
     transactions,
     usage,
   });
+});
+
+// ---- Privacy requests made to the clinic (by phone, email or in person) ----
+
+router.post('/users/:id/export', (req, res) => {
+  const data = require('../services/privacy').exportUserData(req.params.id, `admin:${req.adminUsername}`);
+  if (!data) return res.status(404).json({ error: { message: 'Patient not found' } });
+  res.json(data);
+});
+
+router.delete('/users/:id', (req, res) => {
+  if ((req.body || {}).confirm !== 'DELETE') {
+    return res.status(400).json({ error: { message: 'Type DELETE to confirm.' } });
+  }
+  const result = require('../services/privacy').deleteUserData(req.params.id, `admin:${req.adminUsername}`);
+  if (!result) return res.status(404).json({ error: { message: 'Patient not found' } });
+  require('../db/init').flushDb();
+  res.json({ ok: true, ref: result.ref, counts: result.counts });
+});
+
+router.get('/privacy', (req, res) => {
+  const privacy = require('../services/privacy');
+  res.json({
+    ...privacy.noticeContent(),
+    stats: privacy.consentStats(),
+    requests: privacy.listReceipts(100),
+  });
+});
+
+// ---- Backups (owner only: see adminAccess PREFIX_MODULES) ----
+function backupError(res, err) {
+  res.status(err.status || 500).json({ error: { message: String(err.message || err) } });
+}
+
+router.get('/backups', async (req, res) => {
+  try {
+    res.json(await require('../services/backup').status());
+  } catch (err) {
+    backupError(res, err);
+  }
+});
+
+router.post('/backups/run', async (req, res) => {
+  try {
+    const backup = await require('../services/backup').runBackup({ reason: 'manual' });
+    res.json({ ok: true, backup });
+  } catch (err) {
+    backupError(res, err);
+  }
+});
+
+router.post('/backups/test-restore', async (req, res) => {
+  try {
+    const result = await require('../services/backup').testRestore();
+    res.status(result.ok ? 200 : 422).json({ ok: result.ok, result });
+  } catch (err) {
+    backupError(res, err);
+  }
+});
+
+router.put('/backups/settings', (req, res) => {
+  try {
+    const backup = require('../services/backup');
+    const changed = backup.saveSettings(req.body || {});
+    require('../db/init').flushDb();
+    res.json({ ok: true, changed, config: backup.publicConfig() });
+  } catch (err) {
+    backupError(res, err);
+  }
+});
+
+router.get('/backups/download', async (req, res) => {
+  try {
+    const source = req.query.source === 'remote' ? 'remote' : 'local';
+    const name = String(req.query.name || '');
+    const bytes = await require('../services/backup').readBackupFile(source, name);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(bytes);
+  } catch (err) {
+    backupError(res, err);
+  }
 });
 
 router.patch('/users/:id', (req, res) => {
@@ -388,7 +472,17 @@ router.put('/settings', (req, res) => {
   if (!settings || typeof settings !== 'object') {
     return res.status(400).json({ error: { message: 'settings object required' } });
   }
-  const allowed = ['points_enabled', 'signup_bonus_points', 'app_name', 'payment_currency'];
+  const allowed = [
+    'points_enabled',
+    'signup_bonus_points',
+    'app_name',
+    'payment_currency',
+    'privacy_controller_name',
+    'privacy_contact_email',
+    'privacy_contact_phone',
+    'privacy_address',
+    'privacy_dpc_registration',
+  ];
   for (const key of allowed) {
     if (settings[key] !== undefined) setSetting(key, settings[key]);
   }

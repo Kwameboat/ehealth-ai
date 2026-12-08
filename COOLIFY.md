@@ -50,6 +50,9 @@ Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The
 | `ALLOWED_ORIGINS` | optional | Only needed when *another* site calls this API. Same-domain requests are always allowed. |
 | `HOME_VISIT_ALERT_PHONE` | optional | WhatsApp number that gets an alert for every new home-visit booking (needs WhatsApp connected). |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME`, `WHATSAPP_WEBHOOK_SECRET` | optional | WhatsApp bot. |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_PREFIX` | recommended | Off-server backup storage (any S3-compatible service). See **Backups** below. |
+| `BACKUP_ENCRYPTION_KEY` | recommended | Passphrase that encrypts every backup (12+ characters). Keep a copy outside the server: without it backups can't be restored. |
+| `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`, `BACKUP_LOCAL_KEEP` | optional | Defaults: every 24 h, keep off-server copies 30 days, keep 7 copies on the server. |
 
 Already set in the image (don't change these unless you know why): `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000`, `DATABASE_PATH=/app/data/medassistant.db`, `WEB_DIST_PATH=/app/dist`.
 
@@ -110,6 +113,59 @@ Patients can pay online (Paystack MoMo or card) or at the visit. With WhatsApp c
      cp /src/medassistant.db /data/medassistant.db
    ```
 3. Start the app again.
+
+### Backups
+
+The app backs up its database automatically: every 24 hours it takes a consistent copy, compresses it,
+encrypts it (AES-256-GCM, key from `BACKUP_ENCRYPTION_KEY`) and uploads it to S3-compatible storage.
+The newest 7 copies also stay in `/app/data/backups` for quick rollback. Copies older than
+`BACKUP_KEEP_DAYS` are removed from storage, but the newest 3 are always kept.
+
+**Set it up (once):**
+
+1. Create a bucket used only for backups. Cloudflare R2 and Backblaze B2 both have free tiers.
+   Create an access key that can only reach that bucket.
+   - R2: endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, region `auto`.
+   - B2: endpoint `https://s3.<region>.backblazeb2.com`, region e.g. `us-west-004`.
+   - Amazon S3: leave the endpoint empty and set the region.
+2. In Coolify → Environment Variables, set the `BACKUP_*` variables above. Tick "Is secret?" for
+   the secret key and the passphrase.
+3. **Save the passphrase in a password manager.** Nobody can open a backup without it.
+4. Redeploy, open **Admin → Backups** (owners only), press **Back up now**, then **Test restore**.
+
+You can also enter the settings on the Backups page. Environment variables are better, though: a new
+server needs them to find and unlock the backups after a crash.
+
+The Backups page shows a warning when a backup fails or none has reached storage recently. Every
+automatic run is also in the Activity Log.
+
+**Restore after a crash:**
+
+1. Deploy the app on a new server with the same `BACKUP_*` variables.
+2. Coolify → the app → **Terminal**:
+   ```bash
+   node backend/scripts/restore-backup.js --list                  # see what's there
+   node backend/scripts/restore-backup.js --latest --install      # or: --name <file name> --install
+   ```
+3. Press **Restart**. On start the app swaps in the restored database. It keeps the previous file as
+   `/app/data/before-restore-<time>-medassistant.db`.
+
+To restore a downloaded copy on your own computer, run this from a checkout of the repo with
+`npm install` done in `backend/`:
+`BACKUP_ENCRYPTION_KEY=… node backend/scripts/restore-backup.js --file <file> --out restored.db`
+
+### Privacy and Ghana's Data Protection Act
+
+- Patients must agree to a plain-language privacy notice before using the AI health features. The
+  notice is at `/privacy`, and a changed notice asks them again. Emergency help never needs consent.
+- Patients can download their data and delete their account in **Account → Privacy & data**. Admins
+  can do the same from **Patient Records**.
+- Each request is recorded under **Admin → Privacy & Consent** with a reference code, not the
+  patient's name.
+- Fill in the organisation name, privacy contact and **Data Protection Commission registration
+  number** on that page. Patients see them in the notice.
+- Registering with the Data Protection Commission (dataprotection.org.gh) is your organisation's job;
+  the app can't do it for you. Have a lawyer review the notice wording. This guide isn't legal advice.
 
 ### Notes
 

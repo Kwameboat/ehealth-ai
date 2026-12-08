@@ -1,7 +1,15 @@
 const { getDb, now } = require('../db/init');
 const { DEFAULT_GEMINI_MODEL, normalizeGeminiModel } = require('./geminiModels');
 
-const SECRET_KEYS = ['gemini_api_key', 'openrouter_api_key', 'paystack_secret_key', 'paystack_public_key', 'khaya_api_key'];
+const SECRET_KEYS = [
+  'gemini_api_key',
+  'openrouter_api_key',
+  'paystack_secret_key',
+  'paystack_public_key',
+  'khaya_api_key',
+  'backup_s3_secret_access_key',
+  'backup_encryption_key',
+];
 const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5';
 
 function getSetting(key, fallback = null) {

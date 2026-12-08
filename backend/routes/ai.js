@@ -21,6 +21,8 @@ const { getGeminiModel } = require('../services/settings');
 
 router.use((req, res, next) => ensureRouteDatabase(req, res, next, 15_000));
 router.use(requireUserAuth);
+// Only this router's AI routes need consent; other /api requests pass through here too.
+router.use(['/gemini', '/chat'], require('../services/privacy').requireConsent);
 
 function handlePointsError(res, e, userId, featureKey) {
   if (e instanceof PointsError) {

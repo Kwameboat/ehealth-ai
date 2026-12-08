@@ -22,3 +22,4 @@ backend/db/*.db-*
 public/app-config.js
 *.log
 data/.runtime-secrets.json
+data/backups

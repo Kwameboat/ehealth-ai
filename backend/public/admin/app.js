@@ -56,6 +56,8 @@ const PAGE_TITLES = {
   password: 'Change Password',
   team: 'Team & Access',
   activity: 'Activity Log',
+  privacy: 'Privacy & Consent',
+  backups: 'Backups',
 };
 
 function getToken() {
@@ -92,6 +94,8 @@ const PAGE_MODULE = {
   password: null,
   team: 'owner',
   activity: 'activity',
+  privacy: 'settings',
+  backups: 'owner',
 };
 const PAGE_ORDER = Object.keys(PAGE_MODULE);
 const ACCESS_RANK = { none: 0, view: 1, manage: 2 };
@@ -378,6 +382,8 @@ function showPage(name) {
     password: () => (typeof window.loadPasswordPage === 'function' ? window.loadPasswordPage() : undefined),
     team: () => (typeof window.loadTeamPage === 'function' ? window.loadTeamPage() : undefined),
     activity: () => (typeof window.loadActivityPage === 'function' ? window.loadActivityPage() : undefined),
+    privacy: () => window.loadPrivacyPage?.(),
+    backups: () => window.loadBackupsPage?.(),
   };
   if (loaders[name]) loaders[name]();
   setTimeout(() => applyReadonly(section), 0);
@@ -689,7 +695,8 @@ async function selectUser(userId) {
     <div class="detail-actions">
       <button type="button" class="btn-action-primary" id="manage-user-btn">Manage Points & Account</button>
       <button type="button" class="btn-action-outline" id="view-tx-btn">View Transactions</button>
-    </div>`;
+    </div>
+    ${privacyDetailHtml(user)}`;
 
   document.getElementById('close-detail').onclick = () => {
     selectedUserId = null;
@@ -700,6 +707,89 @@ async function selectUser(userId) {
   document.getElementById('manage-user-btn').onclick = () => openUserModal(userId);
   document.getElementById('quick-credit')?.addEventListener('click', () => openUserModal(userId));
   document.getElementById('view-tx-btn').onclick = () => showPage('analytics');
+  bindPrivacyDetail(user);
+}
+
+// ---- Patient privacy: consent status, data copy, delete on request (Data Protection Act, 2012) ----
+function privacyDetailHtml(user) {
+  const c = user.consent || {};
+  const when = c.acceptedAt ? new Date(c.acceptedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  let status;
+  if (c.accepted) status = `<span class="pill pill-stable">Agreed ${escapeHtml(when)}</span>`;
+  else if (c.acceptedVersion) status = '<span class="pill pill-warn">Must agree to the updated notice</span>';
+  else status = '<span class="pill pill-warn">Has not agreed yet</span>';
+  const optional = Object.entries(c.optional || {})
+    .filter(([, v]) => v)
+    .map(([k]) => (k === 'health_tips' ? 'health tips' : k === 'improve_service' ? 'service improvement' : k));
+  const canManage = canAccess('users', 'manage');
+  return `
+    <div class="pv-detail">
+      <p class="muted" style="font-size:0.78rem;margin-bottom:6px">Privacy &amp; consent</p>
+      <div>${status}</div>
+      <p class="muted" style="font-size:0.78rem;margin-top:6px">Optional: ${optional.length ? escapeHtml(optional.join(', ')) : 'none'}</p>
+      ${canManage ? `<div class="pv-detail-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="pv-export-btn">Download their data</button>
+        <button type="button" class="btn btn-ghost btn-sm pv-danger" id="pv-delete-btn">Delete account &amp; data</button>
+      </div>` : ''}
+    </div>`;
+}
+
+function bindPrivacyDetail(user) {
+  document.getElementById('pv-export-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Preparing…';
+    try {
+      const data = await api(`/users/${user.id}/export`, { method: 'POST' });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `patient-data-${user.id.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      btn.textContent = 'Downloaded';
+    } catch (err) {
+      alert(err.message || 'Could not export');
+      btn.textContent = 'Download their data';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('pv-delete-btn')?.addEventListener('click', () => {
+    openModal(
+      'Delete this patient\'s account and data?',
+      `<p>This permanently deletes <strong>${escapeHtml(user.fullName || user.email)}</strong>'s account, health readings,
+        reminders, family profiles, chats and points. Home visit, consultation, delivery and payment records are kept
+        without their name or contact details, for accounting and clinical safety.</p>
+       <p class="muted" style="font-size:0.82rem">Only do this when the patient asks. Download their data first if they want a copy.
+        Encrypted backups keep a copy until they expire.</p>
+       <div class="form-row"><label for="pv-confirm">Type DELETE to confirm</label><input id="pv-confirm" autocomplete="off" /></div>
+       <p class="error-msg hidden" id="pv-delete-err"></p>`,
+      async () => {
+        const typed = document.getElementById('pv-confirm').value.trim();
+        const err = document.getElementById('pv-delete-err');
+        if (typed !== 'DELETE') {
+          err.textContent = 'Type DELETE in capital letters to confirm.';
+          err.classList.remove('hidden');
+          return;
+        }
+        try {
+          const r = await api(`/users/${user.id}`, { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }) });
+          closeModal();
+          const panel = document.getElementById('user-detail');
+          panel.innerHTML = `<p><strong>Account deleted.</strong></p><p class="muted" style="font-size:0.82rem">Receipt ${escapeHtml(r.ref || '')} is in Privacy → Requests.</p>`;
+          selectedUserId = null;
+          loadUsers();
+        } catch (e2) {
+          err.textContent = e2.message || 'Could not delete';
+          err.classList.remove('hidden');
+        }
+      },
+      'Delete permanently'
+    );
+  });
 }
 
 async function openUserModal(userId) {

@@ -3,7 +3,6 @@ import { useNavigation } from '@react-navigation/native';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -25,14 +24,13 @@ export default function AccountScreen() {
   const navigation = useNavigation();
   const med = useMedTheme();
   const styles = useMemo(() => createStyles(med), [med.isDarkMode]);
-  const { user, pointsEnabled, logout, updateProfile, deleteAccount, refreshUser } = useAuth();
+  const { user, pointsEnabled, logout, updateProfile, refreshUser } = useAuth();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [deletePassword, setDeletePassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -65,32 +63,6 @@ export default function AccountScreen() {
   const handleSignOut = async () => {
     await logout();
     resetToRoute(navigation, 'Auth');
-  };
-
-  const confirmDelete = () => {
-    Alert.alert(
-      'Delete account',
-      'This permanently removes your account and points history. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setError('');
-            setBusy(true);
-            try {
-              await deleteAccount(deletePassword);
-              resetToRoute(navigation, 'Auth');
-            } catch (e) {
-              setError(e.message || 'Could not delete account');
-            } finally {
-              setBusy(false);
-            }
-          },
-        },
-      ]
-    );
   };
 
   return (
@@ -183,26 +155,14 @@ export default function AccountScreen() {
             <Text style={styles.outlineBtnText}>Sign out</Text>
           </TouchableOpacity>
 
-          <View style={styles.dangerZone}>
-            <Text style={styles.dangerTitle}>Delete account</Text>
-            <Text style={styles.dangerSub}>
-              Enter your password to permanently delete your account.
-            </Text>
-            <PasswordInput
-              med={med}
-              placeholder="Password to confirm deletion"
-              placeholderTextColor={med.textMuted}
-              value={deletePassword}
-              onChangeText={setDeletePassword}
-            />
-            <TouchableOpacity
-              style={styles.dangerBtn}
-              onPress={confirmDelete}
-              disabled={busy || !deletePassword}
-            >
-              <Text style={styles.dangerBtnText}>Delete my account</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity style={styles.privacyRow} onPress={() => navigation.navigate('PrivacyData')} accessibilityRole="button">
+            <Ionicons name="shield-checkmark-outline" size={22} color={med.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.privacyTitle}>Privacy & data</Text>
+              <Text style={styles.privacySub}>Your choices, download your data, delete your account</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={med.textMuted} />
+          </TouchableOpacity>
 
           <TouchableOpacity onPress={() => refreshUser()} style={styles.refreshLink}>
             <Text style={styles.link}>Refresh account data</Text>
@@ -292,6 +252,19 @@ const createStyles = (med) =>
       borderColor: med.cardBorder,
     },
     outlineBtnText: { color: med.primary, fontWeight: '600', fontSize: 16 },
+    privacyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginTop: 24,
+      padding: 16,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: med.cardBorder,
+      backgroundColor: med.surface,
+    },
+    privacyTitle: { color: med.text, fontWeight: '700', fontSize: 15 },
+    privacySub: { color: med.textMuted, fontSize: 12.5, marginTop: 2 },
     dangerZone: {
       marginTop: 32,
       padding: 16,

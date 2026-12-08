@@ -1023,3 +1023,35 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
   .d3-tilt { transition: none; transform: none !important; }
   .d3-dot-green { animation: none; }
 }
+
+/* ---- Privacy & Backups ---- */
+.pv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; align-items: start; }
+@media (max-width: 1000px) { .pv-grid { grid-template-columns: 1fr; } }
+.pv-grid .panel { margin-bottom: 0; }
+.pv-banner, .bk-banner {
+  padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 0.88rem; line-height: 1.5;
+  border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1);
+}
+.bk-ok { border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
+.bk-bad { border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.1); }
+.pv-points { padding-left: 18px; font-size: 0.85rem; line-height: 1.55; }
+.pv-points li { margin-bottom: 6px; }
+.pv-opt { display: flex; justify-content: space-between; gap: 12px; font-size: 0.85rem; padding: 8px 0; border-top: 1px solid var(--border); }
+.pv-checklist ul { list-style: none; padding: 0; font-size: 0.86rem; }
+.pv-checklist li { padding: 7px 0 7px 28px; position: relative; border-top: 1px solid var(--border); }
+.pv-checklist li::before { position: absolute; left: 4px; top: 6px; font-weight: 800; }
+.pv-checklist li.done::before { content: '✓'; color: var(--success); }
+.pv-checklist li.todo::before { content: '!'; color: var(--warning); left: 8px; }
+.pv-detail { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.pv-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pv-danger { color: var(--danger) !important; border-color: rgba(239, 68, 68, 0.4) !important; }
+.bk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.bk-test-line { font-size: 0.82rem; margin-bottom: 18px; }
+.bk-providers { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.bk-h4 { font-size: 0.88rem; margin: 14px 0 6px; }
+.bk-env { font-size: 0.68rem; padding: 1px 6px; border-radius: 6px; background: rgba(59, 130, 246, 0.15); color: var(--primary); margin-left: 4px; }
+.bk-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+.bk-steps { padding-left: 18px; font-size: 0.85rem; line-height: 1.6; margin-bottom: 12px; }
+.bk-steps li { margin-bottom: 8px; }
+.bk-steps code, .panel-head code, .pv-grid code { font-size: 0.78rem; background: rgba(148, 163, 184, 0.12); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+.panel-head a { color: var(--primary); }
