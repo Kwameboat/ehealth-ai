@@ -1,4 +1,5 @@
 import type { WhatsAppDeps } from './deps';
+import { normalizePhone } from './phone';
 
 export interface LogEntry {
   id: string;
@@ -58,7 +59,8 @@ export async function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): Promise
 }
 
 export async function findUserByPhone(deps: WhatsAppDeps, phone: string) {
-  const normalized = phone.replace(/\D/g, '');
+  const normalized = normalizePhone(phone);
+  if (normalized.length < 9) return null;
   const users = (await deps.db.all(`SELECT * FROM users WHERE phone IS NOT NULL AND phone != ''`)) as Array<{
     id: string;
     phone: string;
@@ -69,8 +71,11 @@ export async function findUserByPhone(deps: WhatsAppDeps, phone: string) {
   }>;
 
   for (const user of users) {
-    const up = String(user.phone).replace(/\D/g, '');
-    if (up === normalized || up.endsWith(normalized) || normalized.endsWith(up)) {
+    // Compare in international form (0241234567 == 233241234567); fall back to the
+    // last 9 digits so a missing or different country code still matches.
+    const up = normalizePhone(String(user.phone));
+    if (up.length < 9) continue;
+    if (up === normalized || up.slice(-9) === normalized.slice(-9)) {
       return user;
     }
   }

@@ -5,6 +5,7 @@ exports.listWhatsAppLogs = listWhatsAppLogs;
 exports.findUserByPhone = findUserByPhone;
 exports.listRegisteredPhones = listRegisteredPhones;
 exports.preview = preview;
+const phone_1 = require("./phone");
 async function insertWhatsAppLog(deps, row) {
     const id = row.id || deps.uuid();
     const createdAt = row.createdAt || deps.now();
@@ -35,11 +36,17 @@ async function listWhatsAppLogs(deps, limit = 100) {
     }));
 }
 async function findUserByPhone(deps, phone) {
-    const normalized = phone.replace(/\D/g, '');
+    const normalized = (0, phone_1.normalizePhone)(phone);
+    if (normalized.length < 9)
+        return null;
     const users = (await deps.db.all(`SELECT * FROM users WHERE phone IS NOT NULL AND phone != ''`));
     for (const user of users) {
-        const up = String(user.phone).replace(/\D/g, '');
-        if (up === normalized || up.endsWith(normalized) || normalized.endsWith(up)) {
+        // Compare in international form (0241234567 == 233241234567); fall back to the
+        // last 9 digits so a missing or different country code still matches.
+        const up = (0, phone_1.normalizePhone)(String(user.phone));
+        if (up.length < 9)
+            continue;
+        if (up === normalized || up.slice(-9) === normalized.slice(-9)) {
             return user;
         }
     }
