@@ -30,6 +30,31 @@ and the old SQLite file).
 8. **Environment Variables**: set `DATABASE_URL` to that URL, plus the variables listed below.
 9. **Deploy**. See **Moving to PostgreSQL** below for what happens on the first start.
 
+### Builds on GitHub Actions (recommended on a small server)
+
+Building the image on the server (the Expo web export) can take 25+ minutes and starve the
+live site and Coolify itself. `.github/workflows/docker-image.yml` builds it on GitHub instead,
+pushes `ghcr.io/kwameboat/ehealth-ai:<commit>` and `:latest`, then asks Coolify to deploy.
+
+1. Push to `main` once so the workflow publishes the image. Then on GitHub → your profile →
+   **Packages** → `ehealth-ai` → **Package settings** → **Change visibility** → **Public**
+   (the repository is public, and the image holds no secrets), so the server can pull it.
+2. Coolify → the app → **Configuration**:
+   - **Dockerfile location:** `/Dockerfile.coolify` (it only pulls the prebuilt image).
+   - **Build** → tick **Include source commit in build**, so each deploy pulls that commit's image.
+   - **Advanced** → turn **Auto deploy** off (GitHub Actions triggers the deploy once the image exists).
+3. Coolify → **Settings → Advanced**: enable **API Access**. Then **Keys & Tokens → API tokens**:
+   create a token with the **deploy** permission.
+4. GitHub → the repo → **Settings → Secrets and variables → Actions**:
+   - Secret `COOLIFY_TOKEN`: the token from step 3.
+   - Variables `COOLIFY_URL` (e.g. `http://77.216.159.71:8000`) and `COOLIFY_APP_UUID`
+     (the id in the app's Coolify URL, after `/application/`).
+   - Optional variables: `EXPO_PUBLIC_SITE_URL`, `EXPO_PUBLIC_GOOGLE_SITE_VERIFICATION`,
+     `EXPO_PUBLIC_BING_SITE_VERIFICATION` (these used to be Coolify build variables).
+
+To build on the server again, set the Dockerfile location back to `/Dockerfile` and turn
+Auto deploy on.
+
 ## Option B: Docker Compose build pack
 
 Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. It runs two services: the

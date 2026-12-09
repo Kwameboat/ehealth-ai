@@ -1,0 +1,7 @@
+# Coolify builds with this file: it only pulls the image that GitHub Actions
+# built for this commit (.github/workflows/docker-image.yml), so nothing heavy
+# runs on the server. Coolify passes SOURCE_COMMIT when "Include source commit
+# in build" is on; without it this falls back to the newest image.
+# To build on the server again, point Coolify back at ./Dockerfile.
+ARG SOURCE_COMMIT=latest
+FROM ghcr.io/kwameboat/ehealth-ai:${SOURCE_COMMIT}
