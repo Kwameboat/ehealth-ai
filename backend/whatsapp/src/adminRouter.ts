@@ -18,16 +18,8 @@ export function createAdminRouter(deps: WhatsAppDeps): Router {
       const config = getWhatsAppConfig(deps);
       const connection = await fetchConnectionState(config);
       const instanceInfo = await fetchInstanceInfo(config);
-      const logCount = deps
-        .getDb()
-        .prepare('SELECT COUNT(*) AS c FROM whatsapp_logs')
-        .get() as { c: number };
-      const registeredPhones = deps
-        .getDb()
-        .prepare(
-          `SELECT COUNT(*) AS c FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`
-        )
-        .get() as { c: number };
+      const logCount = (await deps.db.get('SELECT COUNT(*) AS c FROM whatsapp_logs')) as { c: number };
+      const registeredPhones = (await deps.db.get(`SELECT COUNT(*) AS c FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)) as { c: number };
 
       res.json({
         enabled: config.enabled,
@@ -61,10 +53,10 @@ export function createAdminRouter(deps: WhatsAppDeps): Router {
     }
   });
 
-  router.get('/logs', (req: Request, res: Response) => {
+  router.get('/logs', async (req: Request, res: Response) => {
     try {
       const limit = parseInt(String(req.query.limit || '100'), 10);
-      const logs = listWhatsAppLogs(deps, limit);
+      const logs = (await listWhatsAppLogs(deps, limit));
       res.json({ logs });
     } catch (err: unknown) {
       res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Logs failed' } });
@@ -355,13 +347,8 @@ export function createAdminRouter(deps: WhatsAppDeps): Router {
       }
       const result = await broadcastMessage(deps, config, message.trim());
       const broadcastId = deps.uuid();
-      deps
-        .getDb()
-        .prepare(
-          `INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at)
-           VALUES (?, ?, ?, ?, ?)`
-        )
-        .run(broadcastId, 'Health alert', message.trim(), result.sent, deps.now());
+      (await deps.db.run(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at)
+           VALUES (?, ?, ?, ?, ?)`, broadcastId, 'Health alert', message.trim(), result.sent, deps.now()));
       res.json({ success: true, broadcastId, ...result });
     } catch (err: unknown) {
       res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Broadcast failed' } });

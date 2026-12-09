@@ -24,9 +24,9 @@ router.use(requireUserAuth);
 // Only this router's AI routes need consent; other /api requests pass through here too.
 router.use(['/gemini', '/chat'], require('../services/privacy').requireConsent);
 
-function handlePointsError(res, e, userId, featureKey) {
+async function handlePointsError(res, e, userId, featureKey) {
   if (e instanceof PointsError) {
-    if (userId && featureKey) logUsage(userId, featureKey, 0, 'insufficient_points');
+    if (userId && featureKey) await logUsage(userId, featureKey, 0, 'insufficient_points');
     return res.status(e.status).json({
       error: { message: e.message, code: e.code, pointsBalance: e.balance },
     });
@@ -44,7 +44,7 @@ router.post('/gemini/generateContent', async (req, res) => {
 
     // The app already got a time-out message: don't charge for a reply it will never see.
     if (res.headersSent) return;
-    const deduction = deductPoints(req.userId, featureKey);
+    const deduction = await deductPoints(req.userId, featureKey);
     const generationConfig = resolveGenerationConfig(featureKey);
     const symptom = isSymptomFeature(featureKey);
     const data = await callGemini(contents, model || getGeminiModel(), {
@@ -57,7 +57,7 @@ router.post('/gemini/generateContent', async (req, res) => {
       points: { charged: deduction.charged, balance: deduction.balance },
     });
   } catch (e) {
-    const handled = handlePointsError(res, e, req.userId, featureKey);
+    const handled = await handlePointsError(res, e, req.userId, featureKey);
     if (handled) return handled;
     res.status(e.status || 500).json({ error: { message: e.message } });
   }
@@ -132,7 +132,7 @@ router.post('/chat', async (req, res) => {
 
     // The app already got a time-out message: don't charge for a reply it will never see.
     if (res.headersSent) return;
-    const deduction = deductPoints(req.userId, featureKey);
+    const deduction = await deductPoints(req.userId, featureKey);
     flushDb();
     if (res.headersSent) return;
     res.setHeader('X-Chat-Engine', '2');
@@ -144,7 +144,7 @@ router.post('/chat', async (req, res) => {
     });
   } catch (e) {
     if (res.headersSent) return;
-    const handled = handlePointsError(res, e, req.userId, featureKey);
+    const handled = await handlePointsError(res, e, req.userId, featureKey);
     if (handled) return handled;
     res.status(e.status || 500).json({ error: { message: e.message } });
   } finally {

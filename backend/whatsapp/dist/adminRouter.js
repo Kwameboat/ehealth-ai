@@ -17,14 +17,8 @@ function createAdminRouter(deps) {
             const config = (0, config_1.getWhatsAppConfig)(deps);
             const connection = await (0, evolution_1.fetchConnectionState)(config);
             const instanceInfo = await (0, evolution_1.fetchInstanceInfo)(config);
-            const logCount = deps
-                .getDb()
-                .prepare('SELECT COUNT(*) AS c FROM whatsapp_logs')
-                .get();
-            const registeredPhones = deps
-                .getDb()
-                .prepare(`SELECT COUNT(*) AS c FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)
-                .get();
+            const logCount = (await deps.db.get('SELECT COUNT(*) AS c FROM whatsapp_logs'));
+            const registeredPhones = (await deps.db.get(`SELECT COUNT(*) AS c FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`));
             res.json({
                 enabled: config.enabled,
                 evolution: {
@@ -57,10 +51,10 @@ function createAdminRouter(deps) {
             res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Status failed' } });
         }
     });
-    router.get('/logs', (req, res) => {
+    router.get('/logs', async (req, res) => {
         try {
             const limit = parseInt(String(req.query.limit || '100'), 10);
-            const logs = (0, logs_1.listWhatsAppLogs)(deps, limit);
+            const logs = (await (0, logs_1.listWhatsAppLogs)(deps, limit));
             res.json({ logs });
         }
         catch (err) {
@@ -341,11 +335,8 @@ function createAdminRouter(deps) {
             }
             const result = await (0, processor_1.broadcastMessage)(deps, config, message.trim());
             const broadcastId = deps.uuid();
-            deps
-                .getDb()
-                .prepare(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at)
-           VALUES (?, ?, ?, ?, ?)`)
-                .run(broadcastId, 'Health alert', message.trim(), result.sent, deps.now());
+            (await deps.db.run(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at)
+           VALUES (?, ?, ?, ?, ?)`, broadcastId, 'Health alert', message.trim(), result.sent, deps.now()));
             res.json({ success: true, broadcastId, ...result });
         }
         catch (err) {

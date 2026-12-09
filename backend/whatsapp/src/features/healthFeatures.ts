@@ -23,23 +23,18 @@ export async function answerDietQuestion(apiKey: string, question: string): Prom
   return analyzeWithSpecialtyPrompt(apiKey, DIET_PROMPT, question);
 }
 
-export function logBloodPressure(
+export async function logBloodPressure(
   deps: WhatsAppDeps,
   userId: string,
   text: string,
   profileId?: string | null
-): string | null {
+): Promise<string | null> {
   const m = text.match(/(\d{2,3})\s*\/\s*(\d{2,3})/);
   if (!m) return null;
   const sys = parseInt(m[1], 10);
   const dia = parseInt(m[2], 10);
-  deps
-    .getDb()
-    .prepare(
-      `INSERT INTO health_tracker_logs (id, user_id, profile_id, tracker_type, value_text, value_numeric, created_at)
-       VALUES (?, ?, ?, 'blood_pressure', ?, ?, ?)`
-    )
-    .run(deps.uuid(), userId, profileId || null, `${sys}/${dia}`, sys, deps.now());
+  (await deps.db.run(`INSERT INTO health_tracker_logs (id, user_id, profile_id, tracker_type, value_text, value_numeric, created_at)
+       VALUES (?, ?, ?, 'blood_pressure', ?, ?, ?)`, deps.uuid(), userId, profileId || null, `${sys}/${dia}`, sys, deps.now()));
 
   let note = 'Logged successfully.';
   if (sys >= 140 || dia >= 90) note = 'Your reading looks elevated. Rest 5 minutes and recheck, or contact your clinic if persistent.';
@@ -58,13 +53,13 @@ export async function offerDelivery(
 ): Promise<void> {
   if (!medications.length) return;
   const med = medications[0];
-  const sessionId = saveSession(deps, {
+  const sessionId = (await saveSession(deps, {
     userId,
     phone,
     sessionType: 'delivery',
     payload: { medicationName: med, estimatedKobo: 4500 },
     ttlMinutes: 60,
-  });
+  }));
 
   await sendButtonsMessage(config, phone, {
     title: '🛵 Medicine delivery',
@@ -83,7 +78,7 @@ export async function createDeliveryPayment(
   userId: string,
   sessionId: string
 ): Promise<string> {
-  const session = getSession(deps, sessionId);
+  const session = (await getSession(deps, sessionId));
   if (!session || session.userId !== userId) return 'Delivery session expired. Ask again about your medicine.';
 
   if (!deps.initializePaystack || !deps.getUserEmail) {
@@ -93,7 +88,7 @@ export async function createDeliveryPayment(
   const med = String(session.payload.medicationName || 'Medication');
   const amountKobo = Number(session.payload.estimatedKobo) || 4500;
   const reference = `wa_del_${deps.uuid().replace(/-/g, '').slice(0, 16)}`;
-  const email = deps.getUserEmail(userId) || `${phone}@whatsapp.ehealthaigh.com`;
+  const email = (await deps.getUserEmail(userId)) || `${phone}@whatsapp.ehealthaigh.com`;
 
   try {
     const pay = await deps.initializePaystack({
@@ -105,15 +100,10 @@ export async function createDeliveryPayment(
     });
 
     const orderId = deps.uuid();
-    deps
-      .getDb()
-      .prepare(
-        `INSERT INTO wa_delivery_orders (id, user_id, medication_name, amount_kobo, currency, paystack_reference, paystack_url, status, created_at)
-         VALUES (?, ?, ?, ?, 'GHS', ?, ?, 'pending', ?)`
-      )
-      .run(orderId, userId, med, amountKobo, reference, pay.authorization_url || '', deps.now());
+    (await deps.db.run(`INSERT INTO wa_delivery_orders (id, user_id, medication_name, amount_kobo, currency, paystack_reference, paystack_url, status, created_at)
+         VALUES (?, ?, ?, ?, 'GHS', ?, ?, 'pending', ?)`, orderId, userId, med, amountKobo, reference, pay.authorization_url || '', deps.now()));
 
-    deleteSession(deps, sessionId);
+    (await deleteSession(deps, sessionId));
 
     return `💳 *Pay for ${med}*\n\nTap to pay with Mobile Money (MoMo):\n${pay.authorization_url}\n\nAfter payment we'll confirm dispatch to your registered number.`;
   } catch (err: unknown) {

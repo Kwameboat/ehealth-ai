@@ -1,6 +1,7 @@
 const express = require('express');
+const { db } = require('../db');
 const bcrypt = require('bcryptjs');
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
 const { signAdminToken, requireAdminAuth } = require('../middleware/adminAuth');
 const { creditPoints, adminAdjustPoints, getAllRules, updateRule } = require('../services/points');
 const {
@@ -79,16 +80,15 @@ router.post('/login', async (req, res) => {
     }
     const key = loginKey(req, name);
     if (loginLocked(key)) {
-      recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 429, username: name, summary: `Sign-in blocked for @${name}: too many wrong passwords` }, req);
+      await recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 429, username: name, summary: `Sign-in blocked for @${name}: too many wrong passwords` }, req);
       return res.status(429).json({
         error: { message: 'Too many wrong attempts. Please wait 15 minutes and try again.' },
       });
     }
-    const db = getDb();
-    const admin = db.prepare('SELECT * FROM admins WHERE lower(username) = lower(?)').get(name);
-    if (!admin?.password_hash || !bcrypt.compareSync(password, admin.password_hash)) {
+    const admin = await db.get('SELECT * FROM admins WHERE lower(username) = lower(?)', name);
+    if (!admin?.password_hash || !(await bcrypt.compare(password, admin.password_hash))) {
       noteLoginFail(key);
-      recordActivity(
+      await recordActivity(
         {
           kind: 'auth',
           action: 'account.signin',
@@ -103,18 +103,18 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: { message: 'Invalid credentials' } });
     }
     if (admin.is_active === 0) {
-      recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 403, admin: adminProfile(admin), summary: 'Sign-in blocked: account is turned off' }, req);
+      await recordActivity({ kind: 'auth', action: 'account.signin', outcome: 'denied', status: 403, admin: adminProfile(admin), summary: 'Sign-in blocked: account is turned off' }, req);
       return res.status(403).json({
         error: { message: 'This account has been turned off. Ask the owner to turn it back on.' },
       });
     }
     loginFails.delete(key);
     const ts = now();
-    db.prepare('UPDATE admins SET last_login_at = ? WHERE id = ?').run(ts, admin.id);
+    await db.run('UPDATE admins SET last_login_at = ? WHERE id = ?', ts, admin.id);
     admin.last_login_at = ts;
     const token = signAdminToken(admin);
     const profile = adminProfile(admin);
-    recordActivity({ kind: 'auth', action: 'account.signin', admin: profile, status: 200, summary: profile.mustChangePassword ? 'Signed in with a temporary password' : 'Signed in' }, req);
+    await recordActivity({ kind: 'auth', action: 'account.signin', admin: profile, status: 200, summary: profile.mustChangePassword ? 'Signed in with a temporary password' : 'Signed in' }, req);
     res.json({ token, admin: profile });
   } catch (err) {
     console.error('Admin login error:', err);
@@ -139,22 +139,20 @@ router.post('/logout', (req, res) => res.json({ ok: true }));
 
 const ACTIVITY_MODULES = [...MODULES.map((m) => ({ key: m.key, label: m.label })), { key: 'team', label: 'Team & access' }];
 
-router.get('/activity', (req, res) => {
+router.get('/activity', async (req, res) => {
   try {
-    const result = listActivity(req.query);
-    const admins = getDb()
-      .prepare('SELECT id, username, full_name FROM admins ORDER BY lower(coalesce(full_name, username))')
-      .all()
+    const result = await listActivity(req.query);
+    const admins = (await db.all('SELECT id, username, full_name FROM admins ORDER BY lower(coalesce(full_name, username))'))
       .map((a) => ({ id: a.id, username: a.username, fullName: a.full_name }));
-    res.json({ ...result, admins, modules: ACTIVITY_MODULES, stats: req.query.before ? undefined : activityStats() });
+    res.json({ ...result, admins, modules: ACTIVITY_MODULES, stats: req.query.before ? undefined : await activityStats() });
   } catch (err) {
     console.error('Activity log error:', err);
     res.status(500).json({ error: { message: 'Could not load the activity log.' } });
   }
 });
 
-router.get('/activity/export.csv', (req, res) => {
-  const rows = exportActivity(req.query);
+router.get('/activity/export.csv', async (req, res) => {
+  const rows = await exportActivity(req.query);
   const cell = (v) => {
     let s = v == null ? '' : String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // stop spreadsheet formulas
@@ -169,15 +167,15 @@ router.get('/activity/export.csv', (req, res) => {
   res.send(`\ufeff${[head.map(cell).join(','), ...lines].join('\r\n')}`);
 });
 
-router.post('/password', (req, res) => {
+router.post('/password', async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
-    const result = changeAdminPassword(req.adminId, currentPassword, newPassword);
+    const result = await changeAdminPassword(req.adminId, currentPassword, newPassword);
     if (!result.ok) {
       return res.status(result.status).json({ error: { message: result.message, field: result.field } });
     }
     // Other devices are signed out; this one gets a fresh session.
-    const fresh = getDb().prepare('SELECT * FROM admins WHERE id = ?').get(result.admin.id);
+    const fresh = await db.get('SELECT * FROM admins WHERE id = ?', result.admin.id);
     const token = signAdminToken(fresh);
     res.json({
       ok: true,
@@ -195,13 +193,12 @@ router.use('/admins', require('./adminTeam'));
 router.use('/whatsapp', whatsappAdminRouter);
 router.use('/home-visits', require('./adminHomeVisits'));
 
-router.get('/dashboard', (req, res) => {
+router.get('/dashboard', async (req, res) => {
   try {
     const fresh = getFreshCache();
     if (fresh) return res.json(fresh);
     if (!isDbReady()) return res.json(getStaleCache());
-    const db = getDb();
-    res.json(getDashboardData(db));
+    res.json(await getDashboardData(db));
   } catch (err) {
     console.error('Dashboard error:', err.message);
     const stale = getStaleCache();
@@ -216,24 +213,16 @@ router.get('/dashboard', (req, res) => {
   }
 });
 
-router.get('/users', (req, res) => {
+router.get('/users', async (req, res) => {
   const search = (req.query.search || '').trim().toLowerCase();
   let rows;
   if (search) {
-    rows = getDb()
-      .prepare(
-        `SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
+    rows = await db.all(`SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
          FROM users WHERE lower(email) LIKE ? OR lower(full_name) LIKE ?
-         ORDER BY created_at DESC LIMIT 100`
-      )
-      .all(`%${search}%`, `%${search}%`);
+         ORDER BY created_at DESC LIMIT 100`, `%${search}%`, `%${search}%`);
   } else {
-    rows = getDb()
-      .prepare(
-        `SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
-         FROM users ORDER BY created_at DESC LIMIT 200`
-      )
-      .all();
+    rows = await db.all(`SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
+         FROM users ORDER BY created_at DESC LIMIT 200`);
   }
   res.json({
     users: rows.map((u) => ({
@@ -248,17 +237,11 @@ router.get('/users', (req, res) => {
   });
 });
 
-router.get('/users/:id', (req, res) => {
-  const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+router.get('/users/:id', async (req, res) => {
+  const user = await db.get('SELECT * FROM users WHERE id = ?', req.params.id);
   if (!user) return res.status(404).json({ error: { message: 'User not found' } });
-  const transactions = getDb()
-    .prepare(
-      `SELECT * FROM point_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`
-    )
-    .all(req.params.id);
-  const usage = getDb()
-    .prepare(`SELECT * FROM usage_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`)
-    .all(req.params.id);
+  const transactions = await db.all(`SELECT * FROM point_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`, req.params.id);
+  const usage = await db.all(`SELECT * FROM usage_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`, req.params.id);
   res.json({
     user: {
       id: user.id,
@@ -270,7 +253,7 @@ router.get('/users/:id', (req, res) => {
       phone: user.phone || null,
       signupDevice: user.signup_device || null,
       lastDevice: user.last_device || null,
-      consent: require('../services/privacy').consentStatus(user.id),
+      consent: await require('../services/privacy').consentStatus(user.id),
     },
     transactions,
     usage,
@@ -279,28 +262,37 @@ router.get('/users/:id', (req, res) => {
 
 // ---- Privacy requests made to the clinic (by phone, email or in person) ----
 
-router.post('/users/:id/export', (req, res) => {
-  const data = require('../services/privacy').exportUserData(req.params.id, `admin:${req.adminUsername}`);
+router.post('/users/:id/export', async (req, res) => {
+  const data = await require('../services/privacy').exportUserData(req.params.id, `admin:${req.adminUsername}`);
   if (!data) return res.status(404).json({ error: { message: 'Patient not found' } });
   res.json(data);
 });
 
-router.delete('/users/:id', (req, res) => {
+router.delete('/users/:id', async (req, res) => {
   if ((req.body || {}).confirm !== 'DELETE') {
     return res.status(400).json({ error: { message: 'Type DELETE to confirm.' } });
   }
-  const result = require('../services/privacy').deleteUserData(req.params.id, `admin:${req.adminUsername}`);
+  const result = await require('../services/privacy').deleteUserData(req.params.id, `admin:${req.adminUsername}`);
   if (!result) return res.status(404).json({ error: { message: 'Patient not found' } });
   require('../db/init').flushDb();
   res.json({ ok: true, ref: result.ref, counts: result.counts });
 });
 
-router.get('/privacy', (req, res) => {
+// Support: a one-time password reset code for a patient who has proved who they are.
+router.post('/users/:id/password-reset-code', async (req, res) => {
+  try {
+    res.json(await require('../services/passwordReset').adminCreateCode(req.params.id, req.adminUsername));
+  } catch (e) {
+    res.status(e.status || 500).json({ error: { message: e.message } });
+  }
+});
+
+router.get('/privacy', async (req, res) => {
   const privacy = require('../services/privacy');
   res.json({
     ...privacy.noticeContent(),
-    stats: privacy.consentStats(),
-    requests: privacy.listReceipts(100),
+    stats: await privacy.consentStats(),
+    requests: await privacy.listReceipts(100),
   });
 });
 
@@ -360,26 +352,27 @@ router.get('/backups/download', async (req, res) => {
   }
 });
 
-router.patch('/users/:id', (req, res) => {
+router.patch('/users/:id', async (req, res) => {
   const { isActive, fullName, phone } = req.body || {};
-  const user = getDb().prepare('SELECT id FROM users WHERE id = ?').get(req.params.id);
+  const user = await db.get('SELECT id FROM users WHERE id = ?', req.params.id);
   if (!user) return res.status(404).json({ error: { message: 'User not found' } });
 
   if (isActive !== undefined) {
-    getDb().prepare('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?').run(isActive ? 1 : 0, now(), req.params.id);
+    await db.run('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?', isActive ? 1 : 0, now(), req.params.id);
+    require('../middleware/userAuth').forgetUserAuth(req.params.id);
   }
   if (fullName !== undefined) {
-    getDb().prepare('UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?').run(fullName, now(), req.params.id);
+    await db.run('UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?', fullName, now(), req.params.id);
   }
   if (phone !== undefined) {
     const digits = String(phone || '').replace(/\D/g, '') || null;
     if (digits) {
-      const taken = getDb().prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(digits, req.params.id);
+      const taken = await db.get('SELECT id FROM users WHERE phone = ? AND id != ?', digits, req.params.id);
       if (taken) return res.status(409).json({ error: { message: 'Phone already linked to another user' } });
     }
-    getDb().prepare('UPDATE users SET phone = ?, updated_at = ? WHERE id = ?').run(digits, now(), req.params.id);
+    await db.run('UPDATE users SET phone = ?, updated_at = ? WHERE id = ?', digits, now(), req.params.id);
   }
-  const updated = getDb().prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  const updated = await db.get('SELECT * FROM users WHERE id = ?', req.params.id);
   res.json({
     user: {
       id: updated.id,
@@ -399,7 +392,7 @@ const MAX_POINTS_ADJUSTMENT = Number(process.env.ADMIN_MAX_POINTS_ADJUSTMENT) ||
  * OWNER_ONLY in services/adminAccess.js. Recorded in the patient's points
  * history and in the activity log, and the patient gets a notification.
  */
-router.post('/users/:id/points', (req, res) => {
+router.post('/users/:id/points', async (req, res) => {
   try {
     const { amount, note } = req.body || {};
     const delta = Number(amount);
@@ -413,13 +406,13 @@ router.post('/users/:id/points', (req, res) => {
     if (reason.length < 3) {
       return res.status(400).json({ error: { message: 'Give a short reason (e.g. "Refund for failed payment"). It is saved with the points history.' } });
     }
-    const user = getDb().prepare('SELECT id, is_active FROM users WHERE id = ?').get(req.params.id);
+    const user = await db.get('SELECT id, is_active FROM users WHERE id = ?', req.params.id);
     if (!user) return res.status(404).json({ error: { message: 'Patient not found' } });
 
-    const result = adminAdjustPoints(req.params.id, delta, reason, req.adminId);
+    const result = await adminAdjustPoints(req.params.id, delta, reason, req.adminId);
     if (delta > 0) {
       try {
-        require('../services/notifications').notifyUser(req.params.id, {
+        await require('../services/notifications').notifyUser(req.params.id, {
           kind: 'points',
           title: `${delta} points added to your account`,
           body: `From the eHealth AI team: ${reason}. Your balance is now ${result.balance} points.`,
@@ -438,8 +431,8 @@ router.post('/users/:id/points', (req, res) => {
   }
 });
 
-router.get('/point-rules', (req, res) => {
-  const rules = getAllRules().map((r) => ({
+router.get('/point-rules', async (req, res) => {
+  const rules = (await getAllRules()).map((r) => ({
     id: r.id,
     featureKey: r.feature_key,
     featureName: r.feature_name,
@@ -451,14 +444,14 @@ router.get('/point-rules', (req, res) => {
   res.json({ rules });
 });
 
-router.put('/point-rules/:id', (req, res) => {
+router.put('/point-rules/:id', async (req, res) => {
   const { featureName, pointsCost, description, isActive } = req.body || {};
   const updates = {};
   if (featureName !== undefined) updates.feature_name = featureName;
   if (pointsCost !== undefined) updates.points_cost = parseInt(pointsCost, 10);
   if (description !== undefined) updates.description = description;
   if (isActive !== undefined) updates.is_active = isActive;
-  const rule = updateRule(req.params.id, updates);
+  const rule = await updateRule(req.params.id, updates);
   if (!rule) return res.status(404).json({ error: { message: 'Rule not found' } });
   res.json({
     rule: {
@@ -472,27 +465,19 @@ router.put('/point-rules/:id', (req, res) => {
   });
 });
 
-router.get('/transactions', (req, res) => {
+router.get('/transactions', async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = getDb()
-    .prepare(
-      `SELECT t.*, u.email FROM point_transactions t
+  const rows = await db.all(`SELECT t.*, u.email FROM point_transactions t
        LEFT JOIN users u ON u.id = t.user_id
-       ORDER BY t.created_at DESC LIMIT ?`
-    )
-    .all(limit);
+       ORDER BY t.created_at DESC LIMIT ?`, limit);
   res.json({ transactions: rows });
 });
 
-router.get('/usage', (req, res) => {
+router.get('/usage', async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = getDb()
-    .prepare(
-      `SELECT l.*, u.email FROM usage_logs l
+  const rows = await db.all(`SELECT l.*, u.email FROM usage_logs l
        LEFT JOIN users u ON u.id = l.user_id
-       ORDER BY l.created_at DESC LIMIT ?`
-    )
-    .all(limit);
+       ORDER BY l.created_at DESC LIMIT ?`, limit);
   res.json({ usage: rows });
 });
 
@@ -500,7 +485,7 @@ router.get('/settings', (req, res) => {
   res.json({ settings: getAllSettings() });
 });
 
-router.put('/settings', (req, res) => {
+router.put('/settings', async (req, res) => {
   const { settings } = req.body || {};
   if (!settings || typeof settings !== 'object') {
     return res.status(400).json({ error: { message: 'settings object required' } });
@@ -517,7 +502,7 @@ router.put('/settings', (req, res) => {
     'privacy_dpc_registration',
   ];
   for (const key of allowed) {
-    if (settings[key] !== undefined) setSetting(key, settings[key]);
+    if (settings[key] !== undefined) await setSetting(key, settings[key]);
   }
   res.json({ settings: getAllSettings() });
 });
@@ -550,7 +535,7 @@ router.get('/integrations', (req, res) => {
   });
 });
 
-router.put('/integrations', (req, res) => {
+router.put('/integrations', async (req, res) => {
   const {
     geminiApiKey,
     paystackSecretKey,
@@ -565,33 +550,33 @@ router.put('/integrations', (req, res) => {
   } = req.body || {};
 
   if (openrouterApiKey !== undefined && !isMaskedSecret(openrouterApiKey)) {
-    setSetting('openrouter_api_key', openrouterApiKey.trim());
+    await setSetting('openrouter_api_key', openrouterApiKey.trim());
   }
   if (openrouterModel !== undefined && openrouterModel.trim()) {
-    setSetting('openrouter_model', openrouterModel.trim());
+    await setSetting('openrouter_model', openrouterModel.trim());
   }
   if (openrouterVisionModel !== undefined) {
     // Empty = use the main model for images/PDFs/audio too.
-    setSetting('openrouter_vision_model', openrouterVisionModel.trim());
+    await setSetting('openrouter_vision_model', openrouterVisionModel.trim());
   }
   if (aiProvider !== undefined && ['auto', 'openrouter', 'gemini'].includes(aiProvider)) {
-    setSetting('ai_provider', aiProvider === 'auto' ? '' : aiProvider);
+    await setSetting('ai_provider', aiProvider === 'auto' ? '' : aiProvider);
   }
 
   if (khayaApiKey !== undefined && !isMaskedSecret(khayaApiKey)) {
-    setSetting('khaya_api_key', khayaApiKey.trim());
+    await setSetting('khaya_api_key', khayaApiKey.trim());
   }
   if (geminiApiKey !== undefined && !isMaskedSecret(geminiApiKey)) {
-    setSetting('gemini_api_key', geminiApiKey.trim());
+    await setSetting('gemini_api_key', geminiApiKey.trim());
   }
   if (paystackSecretKey !== undefined && !isMaskedSecret(paystackSecretKey)) {
-    setSetting('paystack_secret_key', paystackSecretKey.trim());
+    await setSetting('paystack_secret_key', paystackSecretKey.trim());
   }
   if (paystackPublicKey !== undefined && !isMaskedSecret(paystackPublicKey)) {
-    setSetting('paystack_public_key', paystackPublicKey.trim());
+    await setSetting('paystack_public_key', paystackPublicKey.trim());
   }
-  if (geminiModel !== undefined) setSetting('gemini_model', geminiModel.trim());
-  if (paymentCurrency !== undefined) setSetting('payment_currency', paymentCurrency.trim());
+  if (geminiModel !== undefined) await setSetting('gemini_model', geminiModel.trim());
+  if (paymentCurrency !== undefined) await setSetting('payment_currency', paymentCurrency.trim());
 
   const { isConfigured: paystackOk } = require('../services/paystack');
   res.json({
@@ -655,17 +640,17 @@ router.get('/system-status', (req, res) => {
   });
 });
 
-router.get('/point-packages', (req, res) => {
-  res.json({ packages: listAllPackages().map(formatPackage) });
+router.get('/point-packages', async (req, res) => {
+  res.json({ packages: (await listAllPackages()).map(formatPackage) });
 });
 
-router.post('/point-packages', (req, res) => {
+router.post('/point-packages', async (req, res) => {
   try {
     const { name, points, priceMajor, currency, description, sortOrder, isActive } = req.body || {};
     if (!name || !points || priceMajor === undefined) {
       return res.status(400).json({ error: { message: 'name, points, and priceMajor required' } });
     }
-    const pkg = createPackage({
+    const pkg = await createPackage({
       name,
       points,
       priceMajor,
@@ -680,10 +665,10 @@ router.post('/point-packages', (req, res) => {
   }
 });
 
-router.put('/point-packages/:id', (req, res) => {
+router.put('/point-packages/:id', async (req, res) => {
   try {
     const { name, points, priceMajor, currency, description, sortOrder, isActive } = req.body || {};
-    const pkg = updatePackage(req.params.id, {
+    const pkg = await updatePackage(req.params.id, {
       name,
       points,
       priceMajor,
@@ -699,21 +684,17 @@ router.put('/point-packages/:id', (req, res) => {
   }
 });
 
-router.delete('/point-packages/:id', (req, res) => {
-  const ok = deletePackage(req.params.id);
+router.delete('/point-packages/:id', async (req, res) => {
+  const ok = await deletePackage(req.params.id);
   if (!ok) return res.status(404).json({ error: { message: 'Package not found' } });
   res.json({ success: true });
 });
 
-router.get('/payments', (req, res) => {
+router.get('/payments', async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = getDb()
-    .prepare(
-      `SELECT p.*, u.email FROM payments p
+  const rows = await db.all(`SELECT p.*, u.email FROM payments p
        LEFT JOIN users u ON u.id = p.user_id
-       ORDER BY p.created_at DESC LIMIT ?`
-    )
-    .all(limit);
+       ORDER BY p.created_at DESC LIMIT ?`, limit);
   res.json({ payments: rows });
 });
 
@@ -738,14 +719,12 @@ function mapDoctorRow(r) {
   };
 }
 
-router.get('/doctors', (req, res) => {
-  const rows = getDb()
-    .prepare(`SELECT * FROM doctors ORDER BY sort_order, full_name`)
-    .all();
+router.get('/doctors', async (req, res) => {
+  const rows = await db.all(`SELECT * FROM doctors ORDER BY sort_order, full_name`);
   res.json({ doctors: rows.map(mapDoctorRow) });
 });
 
-router.post('/doctors', (req, res) => {
+router.post('/doctors', async (req, res) => {
   try {
     const b = req.body || {};
     if (!b.fullName || !b.specialty) {
@@ -753,15 +732,10 @@ router.post('/doctors', (req, res) => {
     }
     const id = uuid();
     const ts = now();
-    getDb()
-      .prepare(
-        `INSERT INTO doctors (id, full_name, specialty, bio, photo_url, license_number, hospital_affiliation,
+    await db.run(`INSERT INTO doctors (id, full_name, specialty, bio, photo_url, license_number, hospital_affiliation,
          video_provider, video_room_slug, meet_url, consultation_fee_kobo, points_cost, slot_duration_min,
          is_active, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        id,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id,
         String(b.fullName).trim(),
         String(b.specialty).trim(),
         b.bio || null,
@@ -777,17 +751,16 @@ router.post('/doctors', (req, res) => {
         b.isActive !== false ? 1 : 0,
         Number(b.sortOrder) || 0,
         ts,
-        ts
-      );
-    const row = getDb().prepare(`SELECT * FROM doctors WHERE id = ?`).get(id);
+        ts);
+    const row = await db.get(`SELECT * FROM doctors WHERE id = ?`, id);
     res.status(201).json({ doctor: mapDoctorRow(row) });
   } catch (e) {
     res.status(400).json({ error: { message: e.message } });
   }
 });
 
-router.patch('/doctors/:id', (req, res) => {
-  const row = getDb().prepare(`SELECT * FROM doctors WHERE id = ?`).get(req.params.id);
+router.patch('/doctors/:id', async (req, res) => {
+  const row = await db.get(`SELECT * FROM doctors WHERE id = ?`, req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Doctor not found' } });
   const b = req.body || {};
   const fields = [];
@@ -820,22 +793,20 @@ router.patch('/doctors/:id', (req, res) => {
   if (!fields.length) return res.status(400).json({ error: { message: 'No changes' } });
   fields.push('updated_at = ?');
   params.push(now(), req.params.id);
-  getDb().prepare(`UPDATE doctors SET ${fields.join(', ')} WHERE id = ?`).run(...params);
-  const updated = getDb().prepare(`SELECT * FROM doctors WHERE id = ?`).get(req.params.id);
+  await db.run(`UPDATE doctors SET ${fields.join(', ')} WHERE id = ?`, ...params);
+  const updated = await db.get(`SELECT * FROM doctors WHERE id = ?`, req.params.id);
   res.json({ doctor: mapDoctorRow(updated) });
 });
 
-router.delete('/doctors/:id', (req, res) => {
-  const row = getDb().prepare(`SELECT id FROM doctors WHERE id = ?`).get(req.params.id);
+router.delete('/doctors/:id', async (req, res) => {
+  const row = await db.get(`SELECT id FROM doctors WHERE id = ?`, req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Doctor not found' } });
-  getDb().prepare(`UPDATE doctors SET is_active = 0, updated_at = ? WHERE id = ?`).run(now(), req.params.id);
+  await db.run(`UPDATE doctors SET is_active = 0, updated_at = ? WHERE id = ?`, now(), req.params.id);
   res.json({ success: true });
 });
 
-router.get('/doctors/:id/availability', (req, res) => {
-  const rows = getDb()
-    .prepare(`SELECT * FROM doctor_availability WHERE doctor_id = ? ORDER BY day_of_week, start_time`)
-    .all(req.params.id);
+router.get('/doctors/:id/availability', async (req, res) => {
+  const rows = await db.all(`SELECT * FROM doctor_availability WHERE doctor_id = ? ORDER BY day_of_week, start_time`, req.params.id);
   res.json({
     availability: rows.map((a) => ({
       id: a.id,
@@ -847,91 +818,70 @@ router.get('/doctors/:id/availability', (req, res) => {
   });
 });
 
-router.post('/doctors/:id/availability', (req, res) => {
+router.post('/doctors/:id/availability', async (req, res) => {
   const { dayOfWeek, startTime, endTime } = req.body || {};
   if (dayOfWeek === undefined || !startTime || !endTime) {
     return res.status(400).json({ error: { message: 'dayOfWeek, startTime, endTime required' } });
   }
-  const doctor = getDb().prepare(`SELECT id FROM doctors WHERE id = ?`).get(req.params.id);
+  const doctor = await db.get(`SELECT id FROM doctors WHERE id = ?`, req.params.id);
   if (!doctor) return res.status(404).json({ error: { message: 'Doctor not found' } });
   const id = uuid();
-  getDb()
-    .prepare(
-      `INSERT INTO doctor_availability (id, doctor_id, day_of_week, start_time, end_time, is_active)
-       VALUES (?, ?, ?, ?, ?, 1)`
-    )
-    .run(id, req.params.id, Number(dayOfWeek), startTime, endTime);
+  await db.run(`INSERT INTO doctor_availability (id, doctor_id, day_of_week, start_time, end_time, is_active)
+       VALUES (?, ?, ?, ?, ?, 1)`, id, req.params.id, Number(dayOfWeek), startTime, endTime);
   res.status(201).json({ id, dayOfWeek: Number(dayOfWeek), startTime, endTime });
 });
 
-router.delete('/doctors/:doctorId/availability/:slotId', (req, res) => {
-  getDb()
-    .prepare(`UPDATE doctor_availability SET is_active = 0 WHERE id = ? AND doctor_id = ?`)
-    .run(req.params.slotId, req.params.doctorId);
+router.delete('/doctors/:doctorId/availability/:slotId', async (req, res) => {
+  await db.run(`UPDATE doctor_availability SET is_active = 0 WHERE id = ? AND doctor_id = ?`, req.params.slotId, req.params.doctorId);
   res.json({ success: true });
 });
 
-router.get('/consultations', (req, res) => {
-  const rows = getDb()
-    .prepare(
-      `SELECT c.*, u.email, u.full_name AS patient_name, d.full_name AS doctor_name, d.specialty
+router.get('/consultations', async (req, res) => {
+  const rows = await db.all(`SELECT c.*, u.email, u.full_name AS patient_name, d.full_name AS doctor_name, d.specialty
        FROM consultations c
        JOIN users u ON u.id = c.user_id
        JOIN doctors d ON d.id = c.doctor_id
-       ORDER BY c.scheduled_at DESC LIMIT 100`
-    )
-    .all();
+       ORDER BY c.scheduled_at DESC LIMIT 100`);
   res.json({ consultations: rows });
 });
 
-router.post('/broadcasts', (req, res) => {
+router.post('/broadcasts', async (req, res) => {
   const { title, message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: { message: 'message required' } });
   }
   const id = uuid();
   const ts = now();
-  getDb()
-    .prepare(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at) VALUES (?, ?, ?, 0, ?)`)
-    .run(id, title || 'Health alert', String(message).trim(), ts);
+  await db.run(`INSERT INTO health_broadcasts (id, title, message, recipient_count, created_at) VALUES (?, ?, ?, 0, ?)`, id, title || 'Health alert', String(message).trim(), ts);
+  // Sent in the background: a broadcast to many phones should not hold up the reply.
   require('../services/notifications')
     .pushBroadcast({ id, title: title || 'Health alert', message: String(message).trim() })
     .catch(() => {});
   res.status(201).json({ success: true, id });
 });
 
-router.get('/broadcasts', (req, res) => {
-  const rows = getDb()
-    .prepare(
-      `SELECT id, title, message, recipient_count, created_at FROM health_broadcasts ORDER BY created_at DESC LIMIT 100`
-    )
-    .all();
+router.get('/broadcasts', async (req, res) => {
+  const rows = await db.all(`SELECT id, title, message, recipient_count, created_at FROM health_broadcasts ORDER BY created_at DESC LIMIT 100`);
   res.json({ broadcasts: rows });
 });
 
-router.get('/delivery-orders', (req, res) => {
-  const rows = getDb()
-    .prepare(
-      `SELECT o.*, u.email, u.full_name AS patient_name
+router.get('/delivery-orders', async (req, res) => {
+  const rows = await db.all(`SELECT o.*, u.email, u.full_name AS patient_name
        FROM wa_delivery_orders o
        LEFT JOIN users u ON u.id = o.user_id
-       ORDER BY o.created_at DESC LIMIT 100`
-    )
-    .all();
+       ORDER BY o.created_at DESC LIMIT 100`);
   res.json({ orders: rows });
 });
 
-router.patch('/consultations/:id', (req, res) => {
+router.patch('/consultations/:id', async (req, res) => {
   const { status } = req.body || {};
   const allowed = ['pending', 'scheduled', 'completed', 'cancelled', 'no_show'];
   if (!allowed.includes(status)) {
     return res.status(400).json({ error: { message: 'Invalid status' } });
   }
-  const row = getDb().prepare(`SELECT id FROM consultations WHERE id = ?`).get(req.params.id);
+  const row = await db.get(`SELECT id FROM consultations WHERE id = ?`, req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Not found' } });
-  getDb()
-    .prepare(`UPDATE consultations SET status = ?, updated_at = ? WHERE id = ?`)
-    .run(status, now(), req.params.id);
+  await db.run(`UPDATE consultations SET status = ?, updated_at = ? WHERE id = ?`, status, now(), req.params.id);
   res.json({ success: true, status });
 });
 

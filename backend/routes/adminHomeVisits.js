@@ -1,6 +1,7 @@
 /** Admin: home visit dispatch, health personnel and service price list — mounted at /admin/api/home-visits */
 const express = require('express');
-const { getDb, uuid, now } = require('../db/init');
+const { db } = require('../db');
+const { uuid, now } = require('../db/init');
 const hv = require('../services/homeVisits');
 
 const router = express.Router();
@@ -17,26 +18,18 @@ function toKobo(major) {
 
 // ----- Health personnel -----
 
-router.get('/providers', (req, res) => {
-  const rows = getDb()
-    .prepare(
-      `SELECT p.*, u.email AS login_email FROM home_care_providers p
-       LEFT JOIN users u ON u.id = p.user_id ORDER BY p.is_active DESC, p.full_name`
-    )
-    .all();
+router.get('/providers', async (req, res) => {
+  const rows = await db.all(`SELECT p.*, u.email AS login_email FROM home_care_providers p
+       LEFT JOIN users u ON u.id = p.user_id ORDER BY p.is_active DESC, p.full_name`);
   const load = {};
-  for (const r of getDb()
-    .prepare(
-      `SELECT provider_id, COUNT(*) AS c FROM home_visits
-       WHERE provider_id IS NOT NULL AND status IN ('confirmed','on_the_way','in_progress') GROUP BY provider_id`
-    )
-    .all()) {
+  for (const r of await db.all(`SELECT provider_id, COUNT(*) AS c FROM home_visits
+       WHERE provider_id IS NOT NULL AND status IN ('confirmed','on_the_way','in_progress') GROUP BY provider_id`)) {
     load[r.provider_id] = r.c;
   }
   res.json({ providers: rows.map((r) => ({ ...hv.mapProvider(r), activeVisits: load[r.id] || 0 })) });
 });
 
-router.post('/providers', (req, res) => {
+router.post('/providers', async (req, res) => {
   try {
     const b = req.body || {};
     const fullName = hv.cleanText(b.fullName, 120);
@@ -46,22 +39,18 @@ router.post('/providers', (req, res) => {
     if (b.phone && !phone) return res.status(400).json({ error: { message: 'Invalid phone number' } });
     const id = uuid();
     const ts = now();
-    getDb()
-      .prepare(
-        `INSERT INTO home_care_providers (id, full_name, profession, phone, email, license_number, service_areas, bio, photo_url, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-      )
-      .run(id, fullName, profession, phone, hv.cleanText(b.email, 120), hv.cleanText(b.licenseNumber, 60),
+    await db.run(`INSERT INTO home_care_providers (id, full_name, profession, phone, email, license_number, service_areas, bio, photo_url, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, id, fullName, profession, phone, hv.cleanText(b.email, 120), hv.cleanText(b.licenseNumber, 60),
         hv.cleanText(b.serviceAreas, 300), hv.cleanText(b.bio, 1000), hv.cleanText(b.photoUrl, 500), ts, ts);
-    res.status(201).json({ provider: hv.mapProvider(getDb().prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(id)) });
+    res.status(201).json({ provider: hv.mapProvider(await db.get(`SELECT * FROM home_care_providers WHERE id = ?`, id)) });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.patch('/providers/:id', (req, res) => {
+router.patch('/providers/:id', async (req, res) => {
   try {
-    const row = getDb().prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(req.params.id);
+    const row = await db.get(`SELECT * FROM home_care_providers WHERE id = ?`, req.params.id);
     if (!row) return res.status(404).json({ error: { message: 'Not found' } });
     const b = req.body || {};
     const map = {
@@ -90,22 +79,22 @@ router.patch('/providers/:id', (req, res) => {
     if (sets.length) {
       sets.push('updated_at = ?');
       params.push(now(), req.params.id);
-      getDb().prepare(`UPDATE home_care_providers SET ${sets.join(', ')} WHERE id = ?`).run(...params);
-      if (b.isActive !== undefined) hv.syncProviderLoginActive(req.params.id);
+      await db.run(`UPDATE home_care_providers SET ${sets.join(', ')} WHERE id = ?`, ...params);
+      if (b.isActive !== undefined) await hv.syncProviderLoginActive(req.params.id);
       if (b.fullName !== undefined && row.user_id) {
-        getDb().prepare(`UPDATE users SET full_name = ? WHERE id = ?`).run(hv.cleanText(b.fullName, 120), row.user_id);
+        await db.run(`UPDATE users SET full_name = ? WHERE id = ?`, hv.cleanText(b.fullName, 120), row.user_id);
       }
     }
-    res.json({ provider: hv.mapProvider(getDb().prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(req.params.id)) });
+    res.json({ provider: hv.mapProvider(await db.get(`SELECT * FROM home_care_providers WHERE id = ?`, req.params.id)) });
   } catch (e) {
     fail(res, e);
   }
 });
 
 /** Create or reset a professional's app login (email + password). */
-router.post('/providers/:id/login', (req, res) => {
+router.post('/providers/:id/login', async (req, res) => {
   try {
-    const result = hv.setProviderLogin(req.params.id, req.body || {});
+    const result = await hv.setProviderLogin(req.params.id, req.body || {});
     res.json({ success: true, ...result });
   } catch (e) {
     fail(res, e);
@@ -114,12 +103,12 @@ router.post('/providers/:id/login', (req, res) => {
 
 // ----- Services / price list -----
 
-router.get('/services', (req, res) => {
-  const rows = getDb().prepare(`SELECT * FROM home_care_services ORDER BY sort_order, name`).all();
+router.get('/services', async (req, res) => {
+  const rows = await db.all(`SELECT * FROM home_care_services ORDER BY sort_order, name`);
   res.json({ services: rows.map(hv.mapService) });
 });
 
-router.post('/services', (req, res) => {
+router.post('/services', async (req, res) => {
   try {
     const b = req.body || {};
     const name = hv.cleanText(b.name, 120);
@@ -127,23 +116,19 @@ router.post('/services', (req, res) => {
     if (!name || fee === null) return res.status(400).json({ error: { message: 'Name and a valid fee are required' } });
     const id = uuid();
     const ts = now();
-    const order = getDb().prepare(`SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM home_care_services`).get().n;
-    getDb()
-      .prepare(
-        `INSERT INTO home_care_services (id, name, description, category, icon, base_fee_kobo, currency, duration_min, is_active, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'GHS', ?, 1, ?, ?, ?)`
-      )
-      .run(id, name, hv.cleanText(b.description, 500), hv.cleanText(b.category, 40) || 'nursing',
+    const order = (await db.get(`SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM home_care_services`)).n;
+    await db.run(`INSERT INTO home_care_services (id, name, description, category, icon, base_fee_kobo, currency, duration_min, is_active, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'GHS', ?, 1, ?, ?, ?)`, id, name, hv.cleanText(b.description, 500), hv.cleanText(b.category, 40) || 'nursing',
         hv.cleanText(b.icon, 60) || 'medical-bag', fee, Number(b.durationMin) || 60, order, ts, ts);
-    res.status(201).json({ service: hv.mapService(getDb().prepare(`SELECT * FROM home_care_services WHERE id = ?`).get(id)) });
+    res.status(201).json({ service: hv.mapService(await db.get(`SELECT * FROM home_care_services WHERE id = ?`, id)) });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.patch('/services/:id', (req, res) => {
+router.patch('/services/:id', async (req, res) => {
   try {
-    const row = getDb().prepare(`SELECT * FROM home_care_services WHERE id = ?`).get(req.params.id);
+    const row = await db.get(`SELECT * FROM home_care_services WHERE id = ?`, req.params.id);
     if (!row) return res.status(404).json({ error: { message: 'Not found' } });
     const b = req.body || {};
     const sets = [];
@@ -171,9 +156,9 @@ router.patch('/services/:id', (req, res) => {
     if (sets.length) {
       set('updated_at', now());
       params.push(req.params.id);
-      getDb().prepare(`UPDATE home_care_services SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+      await db.run(`UPDATE home_care_services SET ${sets.join(', ')} WHERE id = ?`, ...params);
     }
-    res.json({ service: hv.mapService(getDb().prepare(`SELECT * FROM home_care_services WHERE id = ?`).get(req.params.id)) });
+    res.json({ service: hv.mapService(await db.get(`SELECT * FROM home_care_services WHERE id = ?`, req.params.id)) });
   } catch (e) {
     fail(res, e);
   }
@@ -181,15 +166,15 @@ router.patch('/services/:id', (req, res) => {
 
 // ----- Bookings -----
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
-    res.json(hv.listVisitsForAdmin({ status: req.query.status, q: req.query.q }));
+    res.json(await hv.listVisitsForAdmin({ status: req.query.status, q: req.query.q }));
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.patch('/:id', (req, res) => {
+router.patch('/:id', async (req, res) => {
   try {
     const b = { ...(req.body || {}) };
     if (b.amountMajor !== undefined) {
@@ -198,7 +183,7 @@ router.patch('/:id', (req, res) => {
       b.amountKobo = k;
       delete b.amountMajor;
     }
-    const visit = hv.updateVisitByAdmin(req.params.id, b);
+    const visit = await hv.updateVisitByAdmin(req.params.id, b);
     res.json({ visit: hv.mapVisitForAdmin(visit) });
   } catch (e) {
     fail(res, e);

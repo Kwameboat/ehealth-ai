@@ -3,24 +3,21 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.saveSession = saveSession;
 exports.getSession = getSession;
 exports.deleteSession = deleteSession;
-function saveSession(deps, row) {
+async function saveSession(deps, row) {
     const id = deps.uuid();
     const ts = deps.now();
     const ttl = row.ttlMinutes ?? 60;
     const expires = new Date(Date.now() + ttl * 60 * 1000).toISOString();
-    deps
-        .getDb()
-        .prepare(`INSERT INTO wa_sessions (id, user_id, phone, session_type, payload, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, row.userId, row.phone, row.sessionType, JSON.stringify(row.payload), expires, ts);
+    (await deps.db.run(`INSERT INTO wa_sessions (id, user_id, phone, session_type, payload, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`, id, row.userId, row.phone, row.sessionType, JSON.stringify(row.payload), expires, ts));
     return id;
 }
-function getSession(deps, id) {
-    const row = deps.getDb().prepare(`SELECT * FROM wa_sessions WHERE id = ?`).get(id);
+async function getSession(deps, id) {
+    const row = (await deps.db.get(`SELECT * FROM wa_sessions WHERE id = ?`, id));
     if (!row)
         return null;
     if (String(row.expires_at) < deps.now()) {
-        deps.getDb().prepare(`DELETE FROM wa_sessions WHERE id = ?`).run(id);
+        (await deps.db.run(`DELETE FROM wa_sessions WHERE id = ?`, id));
         return null;
     }
     let payload = {};
@@ -39,6 +36,6 @@ function getSession(deps, id) {
         expiresAt: String(row.expires_at),
     };
 }
-function deleteSession(deps, id) {
-    deps.getDb().prepare(`DELETE FROM wa_sessions WHERE id = ?`).run(id);
+async function deleteSession(deps, id) {
+    (await deps.db.run(`DELETE FROM wa_sessions WHERE id = ?`, id));
 }

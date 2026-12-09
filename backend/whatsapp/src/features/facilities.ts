@@ -37,13 +37,13 @@ export async function savePendingFacilityType(
   phone: string,
   type: FacilityType
 ): Promise<void> {
-  saveSession(deps, {
+  (await saveSession(deps, {
     userId,
     phone,
     sessionType: 'pending_facility',
     payload: { facilityType: type },
     ttlMinutes: 30,
-  });
+  }));
   await sendTextMessage(
     config,
     phone,
@@ -51,11 +51,8 @@ export async function savePendingFacilityType(
   );
 }
 
-export function getPendingFacilityType(deps: WhatsAppDeps, phone: string): FacilityType {
-  const rows = deps
-    .getDb()
-    .prepare(`SELECT payload FROM wa_sessions WHERE phone = ? AND session_type = 'pending_facility' AND expires_at > ? ORDER BY created_at DESC LIMIT 1`)
-    .all(phone, deps.now()) as Array<{ payload: string }>;
+export async function getPendingFacilityType(deps: WhatsAppDeps, phone: string): Promise<FacilityType> {
+  const rows = (await deps.db.all(`SELECT payload FROM wa_sessions WHERE phone = ? AND session_type = 'pending_facility' AND expires_at > ? ORDER BY created_at DESC LIMIT 1`, phone, deps.now())) as Array<{ payload: string }>;
   if (!rows.length) return 'pharmacy';
   try {
     const p = JSON.parse(rows[0].payload);
@@ -78,7 +75,7 @@ export async function handleLocationShare(
     return 'Facility finder is not available. Try again later or call 112 for emergencies.';
   }
 
-  const type = facilityType || getPendingFacilityType(deps, phone);
+  const type = facilityType || (await getPendingFacilityType(deps, phone));
 
   const result = await deps.findNearbyFacilities({
     latitude: lat,
@@ -98,13 +95,13 @@ export async function handleLocationShare(
     return `${i + 1}. *${p.name}* — ${p.distance}\n   ${p.address}${p.phone ? `\n   📞 ${p.phone}` : ''}\n   ${maps}`;
   });
 
-  saveSession(deps, {
+  (await saveSession(deps, {
     userId,
     phone,
     sessionType: 'last_location',
     payload: { lat, lon, facilityType: type },
     ttlMinutes: 1440,
-  });
+  }));
 
   return `📍 *Nearest ${result.label}*\n\n${lines.join('\n\n')}\n\n_Emergency? Call 112, 193, or 999._`;
 }

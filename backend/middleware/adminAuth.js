@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { db } = require('../db');
 const { JWT_SECRET } = require('./userAuth');
 
 const ADMIN_JWT_EXPIRES = process.env.ADMIN_JWT_EXPIRES || '8h';
@@ -14,7 +15,7 @@ function signAdminToken(admin) {
  * disabled account, a password change or new permissions take effect at once.
  * Sets req.admin (profile with role and permissions), req.adminId, req.adminUsername.
  */
-function requireAdminAuth(req, res, next) {
+async function requireAdminAuth(req, res, next) {
   const header = req.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) {
@@ -32,8 +33,7 @@ function requireAdminAuth(req, res, next) {
 
   let row;
   try {
-    const { getDb } = require('../db/init');
-    row = getDb().prepare('SELECT * FROM admins WHERE id = ?').get(payload.sub);
+    row = await db.get('SELECT * FROM admins WHERE id = ?', payload.sub);
   } catch (err) {
     res.status(503).json({ error: { message: 'Database not ready — retry in a moment', detail: err.message } });
     return;

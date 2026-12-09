@@ -113,13 +113,13 @@ async function handleImageFlow(deps, config, phone, userId, apiKey, parsed) {
         throw new Error(media.error || 'Could not download image');
     const extract = await (0, gemini_1.extractPrescriptionFromImage)(apiKey, media.base64, media.mimetype || 'image/jpeg', parsed.caption);
     if (extract.isLabReport) {
-        const sessionId = (0, sessionStore_1.saveSession)(deps, {
+        const sessionId = (await (0, sessionStore_1.saveSession)(deps, {
             userId,
             phone,
             sessionType: 'lab_result',
             payload: { summary: extract.summary || '' },
             ttlMinutes: 120,
-        });
+        }));
         await (0, healthFeatures_1.sendLabFollowUpButtons)(config, phone, sessionId, extract.summary || 'Lab report received.');
         return { reply: extract.summary || 'Lab report analyzed.', featureKey: 'wa_image', skipFooter: true };
     }
@@ -144,7 +144,7 @@ async function processIncomingMessage(deps, config, parsed) {
         await (0, evolution_1.sendTextMessage)(config, phone, 'eHealth AI WhatsApp is temporarily unavailable.');
         return;
     }
-    const user = (0, logs_1.findUserByPhone)(deps, phone);
+    const user = (await (0, logs_1.findUserByPhone)(deps, phone));
     if (!user) {
         await (0, evolution_1.sendTextMessage)(config, phone, 'Register at ehealthaigh.com and link your WhatsApp number in Account settings.');
         return;
@@ -155,7 +155,7 @@ async function processIncomingMessage(deps, config, parsed) {
     }
     if (parsed.kind === 'interactive' && parsed.buttonId) {
         const handled = await (0, buttonHandler_1.handleButtonOrListReply)(deps, config, phone, user.id, parsed.buttonId, apiKey);
-        (0, logs_1.insertWhatsAppLog)(deps, {
+        (await (0, logs_1.insertWhatsAppLog)(deps, {
             userId: user.id,
             phone,
             messageType: 'interactive',
@@ -164,7 +164,7 @@ async function processIncomingMessage(deps, config, parsed) {
             status: handled ? 'success' : 'unknown_button',
             payloadPreview: (0, logs_1.preview)(parsed.rawPreview),
             responsePreview: null,
-        });
+        }));
         return;
     }
     if (parsed.kind === 'location' && parsed.latitude != null && parsed.longitude != null) {
@@ -174,9 +174,9 @@ async function processIncomingMessage(deps, config, parsed) {
         }
         try {
             const reply = await (0, facilities_1.handleLocationShare)(deps, config, phone, user.id, parsed.latitude, parsed.longitude);
-            const deduct = deps.deductPoints(user.id, 'wa_facility', 'WhatsApp location lookup');
+            const deduct = (await deps.deductPoints(user.id, 'wa_facility', 'WhatsApp location lookup'));
             await (0, evolution_1.sendTextMessage)(config, phone, `${reply}${transactionFooter('wa_facility', deduct.charged, deduct.balance)}`);
-            (0, logs_1.insertWhatsAppLog)(deps, {
+            (await (0, logs_1.insertWhatsAppLog)(deps, {
                 userId: user.id,
                 phone,
                 messageType: 'location',
@@ -185,7 +185,7 @@ async function processIncomingMessage(deps, config, parsed) {
                 status: 'success',
                 payloadPreview: (0, logs_1.preview)(parsed.rawPreview),
                 responsePreview: (0, logs_1.preview)(reply),
-            });
+            }));
         }
         catch (err) {
             console.error('[whatsapp] location error:', err);
@@ -222,18 +222,18 @@ async function processIncomingMessage(deps, config, parsed) {
             else if (intent === 'family') {
                 const add = (0, family_1.parseFamilyAddCommand)(text);
                 if (add) {
-                    (0, family_1.createFamilyProfile)(deps, user.id, add.name, add.relationship);
+                    (await (0, family_1.createFamilyProfile)(deps, user.id, add.name, add.relationship));
                     reply = `✅ Added family profile: *${add.name}*`;
                 }
                 else {
-                    reply = (0, family_1.formatFamilyList)((0, family_1.listFamilyProfiles)(deps, user.id));
-                    const familyNotes = (0, family_1.getUpcomingFamilyReminders)(deps, user.id);
+                    reply = (0, family_1.formatFamilyList)((await (0, family_1.listFamilyProfiles)(deps, user.id)));
+                    const familyNotes = (await (0, family_1.getUpcomingFamilyReminders)(deps, user.id));
                     if (familyNotes.length)
                         reply += `\n\n${familyNotes.join('\n')}`;
                 }
             }
             else if (intent === 'bp_log') {
-                reply = (0, healthFeatures_1.logBloodPressure)(deps, user.id, text) || 'Use format: BP: 120/80';
+                reply = (await (0, healthFeatures_1.logBloodPressure)(deps, user.id, text)) || 'Use format: BP: 120/80';
                 skipFooter = true;
             }
             else if (intent === 'nhis') {
@@ -269,7 +269,7 @@ async function processIncomingMessage(deps, config, parsed) {
             throw new Error('Unsupported payload');
         }
         const chargeKey = intent === 'nhis' ? 'wa_nhis' : intent === 'diet' ? 'wa_diet' : featureKey;
-        const deduct = deps.deductPoints(user.id, chargeKey, `WhatsApp ${parsed.kind}`);
+        const deduct = (await deps.deductPoints(user.id, chargeKey, `WhatsApp ${parsed.kind}`));
         if (parsed.kind === 'text' && intent === 'facility') {
             // list message already sent
         }
@@ -279,7 +279,7 @@ async function processIncomingMessage(deps, config, parsed) {
         else {
             await (0, evolution_1.sendTextMessage)(config, phone, `${reply}${transactionFooter(chargeKey, deduct.charged, deduct.balance)}`);
         }
-        (0, logs_1.insertWhatsAppLog)(deps, {
+        (await (0, logs_1.insertWhatsAppLog)(deps, {
             userId: user.id,
             phone,
             messageType: parsed.kind,
@@ -288,7 +288,7 @@ async function processIncomingMessage(deps, config, parsed) {
             status: 'success',
             payloadPreview: (0, logs_1.preview)(parsed.rawPreview),
             responsePreview: (0, logs_1.preview)(reply),
-        });
+        }));
     }
     catch (err) {
         console.error('[whatsapp] process error:', err);
@@ -296,10 +296,7 @@ async function processIncomingMessage(deps, config, parsed) {
     }
 }
 async function broadcastMessage(deps, config, text) {
-    const phones = deps
-        .getDb()
-        .prepare(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)
-        .all();
+    const phones = (await deps.db.all(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`));
     let sent = 0;
     let failed = 0;
     for (const row of phones) {

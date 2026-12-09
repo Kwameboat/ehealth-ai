@@ -1,4 +1,5 @@
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
+const { db } = require('../db');
 
 /** Convert major units (GHC 20) to minor units (2000 pesewas) */
 function majorToMinor(amount, currency = 'GHS') {
@@ -11,25 +12,20 @@ function minorToMajor(amountMinor) {
   return amountMinor / 100;
 }
 
-function listAllPackages() {
-  return getDb().prepare('SELECT * FROM point_packages ORDER BY sort_order ASC, created_at ASC').all();
+async function listAllPackages() {
+  return await db.all('SELECT * FROM point_packages ORDER BY sort_order ASC, created_at ASC');
 }
 
-function getPackageById(id) {
-  return getDb().prepare('SELECT * FROM point_packages WHERE id = ?').get(id);
+async function getPackageById(id) {
+  return await db.get('SELECT * FROM point_packages WHERE id = ?', id);
 }
 
-function createPackage({ name, points, priceMajor, currency, description, sortOrder, isActive }) {
+async function createPackage({ name, points, priceMajor, currency, description, sortOrder, isActive }) {
   const id = uuid();
   const ts = now();
   const amountMinor = majorToMinor(priceMajor, currency);
-  getDb()
-    .prepare(
-      `INSERT INTO point_packages (id, name, points, amount_kobo, currency, description, is_active, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      id,
+  await db.run(`INSERT INTO point_packages (id, name, points, amount_kobo, currency, description, is_active, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id,
       name,
       parseInt(points, 10),
       amountMinor,
@@ -38,13 +34,12 @@ function createPackage({ name, points, priceMajor, currency, description, sortOr
       isActive !== false ? 1 : 0,
       parseInt(sortOrder, 10) || 0,
       ts,
-      ts
-    );
-  return getPackageById(id);
+      ts);
+  return await getPackageById(id);
 }
 
-function updatePackage(id, updates) {
-  const existing = getPackageById(id);
+async function updatePackage(id, updates) {
+  const existing = await getPackageById(id);
   if (!existing) return null;
 
   const name = updates.name !== undefined ? updates.name : existing.name;
@@ -61,18 +56,14 @@ function updatePackage(id, updates) {
     amountMinor = parseInt(updates.amountMinor, 10);
   }
 
-  getDb()
-    .prepare(
-      `UPDATE point_packages SET name = ?, points = ?, amount_kobo = ?, currency = ?,
-       description = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?`
-    )
-    .run(name, points, amountMinor, currency, description, isActive, sortOrder, now(), id);
+  await db.run(`UPDATE point_packages SET name = ?, points = ?, amount_kobo = ?, currency = ?,
+       description = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?`, name, points, amountMinor, currency, description, isActive, sortOrder, now(), id);
 
-  return getPackageById(id);
+  return await getPackageById(id);
 }
 
-function deletePackage(id) {
-  const r = getDb().prepare('DELETE FROM point_packages WHERE id = ?').run(id);
+async function deletePackage(id) {
+  const r = await db.run('DELETE FROM point_packages WHERE id = ?', id);
   return r.changes > 0;
 }
 

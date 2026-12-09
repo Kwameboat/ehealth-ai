@@ -72,6 +72,22 @@ export async function loginUser({ email, password }) {
   });
 }
 
+/** Forgot password, step 1: a code goes to the account's phone (same answer if no account). */
+export async function requestPasswordReset(identifier) {
+  return request('/api/auth/password/forgot', {
+    method: 'POST',
+    body: JSON.stringify({ identifier }),
+  });
+}
+
+/** Step 2: the code and a new password. Signs in on success ({ token, user }). */
+export async function resetPasswordWithCode({ identifier, code, newPassword }) {
+  return request('/api/auth/password/reset', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, code, newPassword }),
+  });
+}
+
 export async function fetchMe() {
   return request('/api/me', {
     method: 'GET',

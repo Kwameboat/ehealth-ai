@@ -10,7 +10,10 @@ https://your-domain  →  PWA (Expo web build)
                      →  /whatsapp-webhook, /api/payments/webhook
 ```
 
-The image is built from the root [`Dockerfile`](./Dockerfile). The SQLite database lives in `/app/data`, so that path **must** be on a persistent volume.
+The image is built from the root [`Dockerfile`](./Dockerfile). The database is **PostgreSQL** when
+`DATABASE_URL` is set (recommended, and what the Docker Compose file sets up), otherwise a SQLite file
+in `/app/data`. Either way `/app/data` **must** be on a persistent volume (generated secrets, backups,
+and the old SQLite file).
 
 ---
 
@@ -22,12 +25,17 @@ The image is built from the root [`Dockerfile`](./Dockerfile). The SQLite databa
 4. **Ports Exposes:** `3000`.
 5. **Domains:** e.g. `https://www.ehealthaigh.com` (Coolify issues the TLS certificate).
 6. **Persistent Storage** → **+ Add** → **Volume mount**: name `ehealth-data`, destination path **`/app/data`**.
-7. **Environment Variables**: add the variables listed below.
-8. **Deploy**.
+7. **Database:** in the same project, **+ New** → **Resource** → **Databases** → **PostgreSQL** (16 or newer), and start it.
+   Open it and copy the **Postgres URL (internal)**: `postgres://…@<name>:5432/postgres`.
+8. **Environment Variables**: set `DATABASE_URL` to that URL, plus the variables listed below.
+9. **Deploy**. See **Moving to PostgreSQL** below for what happens on the first start.
 
 ## Option B: Docker Compose build pack
 
-Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The volume and healthcheck are already defined. Fill in the variables Coolify lists, set the domain on the `ehealth` service (port 3000), and deploy.
+Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. It runs two services: the
+app (`ehealth`) and its PostgreSQL database (`postgres`, not reachable from the internet). Coolify makes
+the database password (`SERVICE_PASSWORD_POSTGRES`) by itself. The volumes and healthchecks are already
+defined. Fill in the variables Coolify lists, set the domain on the `ehealth` service (port 3000), and deploy.
 
 ---
 
@@ -39,6 +47,13 @@ Choose **Build Pack: Docker Compose** and point it at `/docker-compose.yml`. The
 | `JWT_SECRET` | recommended | Long random string (`openssl rand -hex 32`). Generated and kept in `/app/data` if left out. |
 | `ADMIN_PASSWORD` | ✅ | Admin console password. Applied on first start and whenever you change this value; in between, it can be changed in Admin → Change Password. |
 | `ADMIN_USERNAME` | | Defaults to `admin`. |
+| `DATABASE_URL` | recommended | PostgreSQL connection URL, e.g. `postgres://user:password@host:5432/dbname`. Set by the Compose file. Leave out to use the SQLite file (small installs only). |
+| `PG_POOL_MAX` | | Database connections per app copy (default 15). Keep the total under PostgreSQL's `max_connections` (100 by default). |
+| `SMS_PROVIDER` | for password reset | `arkesel` or `hubtel`. Can be left out: picked from whichever keys are set. |
+| `ARKESEL_API_KEY` | for password reset | From your [Arkesel](https://arkesel.com) dashboard → API keys (SMS API v2). |
+| `HUBTEL_CLIENT_ID` / `HUBTEL_CLIENT_SECRET` | for password reset | Hubtel SMS API keys, if you use Hubtel instead of Arkesel. |
+| `SMS_SENDER_ID` | | Sender name on the text (max 11 letters), default `eHealthAI`. It must be registered/approved with your SMS provider. |
+| `RATE_LIMITS` | | `off` turns off the request limits (testing only). |
 | `OPENROUTER_API_KEY` | ✅ for AI | From [openrouter.ai/keys](https://openrouter.ai/keys). Powers every AI feature (chat, symptom checker, lab reports and PDFs, medicine photos, WhatsApp text, images and voice notes). |
 | `OPENROUTER_MODEL` | | Defaults to `google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5`. Comma-separated: the first is used, the others are automatic fallbacks. |
 | `OPENROUTER_VISION_MODEL` | | Optional model for images, PDFs and audio. Defaults to `OPENROUTER_MODEL`. It must accept those inputs (check the model page on OpenRouter). |
@@ -103,7 +118,26 @@ Run it from **Admin → Home Visits**:
 
 Patients can pay online (Paystack MoMo or card) or at the visit. With WhatsApp connected, the patient and the assigned professional get updates automatically (the professional receives the address, landmark, GhanaPost GPS code and a map link).
 
-### Migrating the existing database
+### Moving to PostgreSQL
+
+Set `DATABASE_URL` (the Compose file does it for you) and deploy. On the **first** start with an empty
+PostgreSQL database, the app copies every table from the old SQLite file in `/app/data` into PostgreSQL:
+patients, payments, points, admins, settings, activity log, everything. The log shows
+`[pg-import] copied N rows from the SQLite file into PostgreSQL`. The SQLite file is left untouched as
+a fallback copy, and the copy never runs again once PostgreSQL holds data.
+
+Check it worked: `curl https://your-domain/api/health` and sign in to `/admin`: patient numbers should
+be the same as before.
+
+To go back to SQLite, remove `DATABASE_URL` and redeploy. (Changes made while on PostgreSQL are not
+copied back; restore a backup instead, see below.)
+
+Why PostgreSQL: SQLite keeps the whole database in the app's memory and rewrites the file after
+changes, which is fine for a few hundred users but slows down and risks losing the last few seconds
+of changes at thousands. PostgreSQL saves each change at once, handles many people at the same time,
+and lets you run more than one copy of the app.
+
+### Migrating the existing database (SQLite file from another server)
 
 1. Deploy once so the volume exists, then **stop** the app in Coolify.
 2. On the Coolify server, copy your old `medassistant.db` into the volume:
@@ -113,6 +147,38 @@ Patients can pay online (Paystack MoMo or card) or at the visit. With WhatsApp c
      cp /src/medassistant.db /data/medassistant.db
    ```
 3. Start the app again.
+
+### Password reset
+
+Patients tap **Forgot password?** on the sign-in screen and enter their email or phone number. A
+6-digit code is texted to the phone on their account (works 15 minutes; 5 wrong tries and it stops
+working). Entering it with a new password signs them in and signs the account out on every other phone.
+
+- Set `ARKESEL_API_KEY` (or the Hubtel keys) so codes go by SMS. Without SMS, codes go by WhatsApp
+  if the WhatsApp bot is connected.
+- With neither, or for a patient without a phone on their account: in **Admin → Patients**, open the
+  patient and click **Password reset code**. Check it is really them first (call the number on the
+  account). The 8-character code works once, for 24 hours; they enter it under *I already have a code*.
+- Changing the password in Account also signs out the other phones. Suspending a patient in the admin
+  dashboard takes effect within 30 seconds.
+
+### Request limits
+
+To stop password guessing, sign-up spam and runaway AI costs, the server limits requests:
+
+| What | Limit |
+|------|-------|
+| Wrong sign-ins for one account | 10 per 15 min (then: wait, or reset the password) |
+| Sign-ins from one IP address | 60 per 15 min |
+| New accounts from one IP address | 20 per hour |
+| Reset codes for one email/phone | 3 per hour |
+| Reset code guesses | 10 per 15 min |
+| AI requests (chat, scans, voice) per patient | 20 per minute |
+| All API requests from one IP address | 600 per minute |
+
+Limits on IP addresses are generous because many people in Ghana share one mobile-network address.
+Too many requests get HTTP 429 with a plain message and `Retry-After`. The counts are kept in each app
+copy's memory.
 
 ### Backups
 
@@ -148,7 +214,11 @@ automatic run is also in the Activity Log.
    node backend/scripts/restore-backup.js --latest --install      # or: --name <file name> --install
    ```
 3. Press **Restart**. On start the app swaps in the restored database. It keeps the previous file as
-   `/app/data/before-restore-<time>-medassistant.db`.
+   `/app/data/before-restore-<time>-medassistant.db`. On PostgreSQL, the restart instead replaces
+   PostgreSQL's data with the backup's (the log shows `Backup restored into PostgreSQL`).
+
+Backups have the same format on both databases (one encrypted SQLite file): on PostgreSQL the app
+builds that file from a consistent snapshot of the live data.
 
 To restore a downloaded copy on your own computer, run this from a checkout of the repo with
 `npm install` done in `backend/`:
@@ -221,5 +291,6 @@ Optional settings:
 
 ### Notes
 
-- Run **one** instance. SQLite is file-based, so don't scale the service to more than one replica.
+- With SQLite, run **one** instance: it is file-based. With PostgreSQL you can run more copies; then also
+  note that request limits are counted per copy, and run backups from one copy only.
 - Auto-deploy: enable it in Coolify (GitHub App) so every push to the branch redeploys. The old cPanel and Railway GitHub workflows still run on pushes to `main`. Disable or delete them (`.github/workflows/`) once you've moved to Coolify.

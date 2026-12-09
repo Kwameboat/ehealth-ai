@@ -1,5 +1,6 @@
 const express = require('express');
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
+const { db } = require('../db');
 const { ensureDbReady } = require('../db/ensureDb');
 const { requireAdminAuth } = require('../middleware/adminAuth');
 const { deductPoints, getUserBalance, PointsError } = require('../services/points');
@@ -11,14 +12,14 @@ let whatsappModule = null;
 let whatsappLoadError = null;
 let routersCache = null;
 
-function getUserEmail(userId) {
-  const row = getDb().prepare('SELECT email FROM users WHERE id = ?').get(userId);
+async function getUserEmail(userId) {
+  const row = await db.get('SELECT email FROM users WHERE id = ?', userId);
   return row?.email || null;
 }
 
 function buildDeps() {
   return {
-    getDb,
+    db,
     uuid,
     now,
     getSetting,

@@ -33,20 +33,17 @@ function parseFacilityRowId(rowId) {
     return map[rowId] || null;
 }
 async function savePendingFacilityType(deps, config, userId, phone, type) {
-    (0, sessionStore_1.saveSession)(deps, {
+    (await (0, sessionStore_1.saveSession)(deps, {
         userId,
         phone,
         sessionType: 'pending_facility',
         payload: { facilityType: type },
         ttlMinutes: 30,
-    });
+    }));
     await (0, evolution_1.sendTextMessage)(config, phone, `Now tap *Share location* 📍 in WhatsApp and I'll find the nearest ${type}.`);
 }
-function getPendingFacilityType(deps, phone) {
-    const rows = deps
-        .getDb()
-        .prepare(`SELECT payload FROM wa_sessions WHERE phone = ? AND session_type = 'pending_facility' AND expires_at > ? ORDER BY created_at DESC LIMIT 1`)
-        .all(phone, deps.now());
+async function getPendingFacilityType(deps, phone) {
+    const rows = (await deps.db.all(`SELECT payload FROM wa_sessions WHERE phone = ? AND session_type = 'pending_facility' AND expires_at > ? ORDER BY created_at DESC LIMIT 1`, phone, deps.now()));
     if (!rows.length)
         return 'pharmacy';
     try {
@@ -61,7 +58,7 @@ async function handleLocationShare(deps, config, phone, userId, lat, lon, facili
     if (!deps.findNearbyFacilities) {
         return 'Facility finder is not available. Try again later or call 112 for emergencies.';
     }
-    const type = facilityType || getPendingFacilityType(deps, phone);
+    const type = facilityType || (await getPendingFacilityType(deps, phone));
     const result = await deps.findNearbyFacilities({
         latitude: lat,
         longitude: lon,
@@ -77,12 +74,12 @@ async function handleLocationShare(deps, config, phone, userId, lat, lon, facili
         const maps = `https://www.google.com/maps?q=${p.latitude},${p.longitude}`;
         return `${i + 1}. *${p.name}* — ${p.distance}\n   ${p.address}${p.phone ? `\n   📞 ${p.phone}` : ''}\n   ${maps}`;
     });
-    (0, sessionStore_1.saveSession)(deps, {
+    (await (0, sessionStore_1.saveSession)(deps, {
         userId,
         phone,
         sessionType: 'last_location',
         payload: { lat, lon, facilityType: type },
         ttlMinutes: 1440,
-    });
+    }));
     return `📍 *Nearest ${result.label}*\n\n${lines.join('\n\n')}\n\n_Emergency? Call 112, 193, or 999._`;
 }

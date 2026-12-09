@@ -36,21 +36,16 @@ export function startWhatsAppScheduler(deps: WhatsAppDeps): void {
 
 async function fireDueReminders(deps: WhatsAppDeps, config: WhatsAppConfig) {
   const now = deps.now();
-  const due = deps
-    .getDb()
-    .prepare(
-      `SELECT r.*, u.phone FROM medication_reminders r
+  const due = (await deps.db.all(`SELECT r.*, u.phone FROM medication_reminders r
        JOIN users u ON u.id = r.user_id
        WHERE r.is_active = 1 AND r.next_fire_at IS NOT NULL AND r.next_fire_at <= ?
-       AND u.phone IS NOT NULL AND u.phone != ''`
-    )
-    .all(now) as Array<Record<string, unknown>>;
+       AND u.phone IS NOT NULL AND u.phone != ''`, now)) as Array<Record<string, unknown>>;
 
   for (const row of due) {
     const phone = String(row.phone).replace(/\D/g, '');
     const id = String(row.id);
     await sendReminderPrompt(config, phone, id, String(row.medication_name), String(row.dosage_text));
-    advanceReminderSchedule(deps, id);
+    (await advanceReminderSchedule(deps, id));
   }
 }
 
@@ -61,10 +56,7 @@ async function sendTuesdayBpPrompts(deps: WhatsAppDeps, config: WhatsAppConfig) 
   const key = 'wa_bp_prompt_' + new Date().toISOString().slice(0, 10);
   if (deps.getSetting(key, '') === 'sent') return;
 
-  const users = deps
-    .getDb()
-    .prepare(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)
-    .all() as Array<{ phone: string }>;
+  const users = (await deps.db.all(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)) as Array<{ phone: string }>;
 
   for (const u of users) {
     await sendTextMessage(config, u.phone, '🩺 *Tuesday BP check*\nLog your blood pressure: reply *BP: 120/80*');
@@ -78,10 +70,7 @@ async function sendMorningTips(deps: WhatsAppDeps, config: WhatsAppConfig) {
   if (deps.getSetting(key, '') === 'sent') return;
 
   const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
-  const users = deps
-    .getDb()
-    .prepare(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1 LIMIT 200`)
-    .all() as Array<{ phone: string }>;
+  const users = (await deps.db.all(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1 LIMIT 200`)) as Array<{ phone: string }>;
 
   for (const u of users) {
     await sendTextMessage(config, u.phone, tip);
@@ -94,15 +83,12 @@ async function sendFamilyCareNotes(deps: WhatsAppDeps, config: WhatsAppConfig) {
   const key = 'wa_family_notes_' + new Date().toISOString().slice(0, 10);
   if (deps.getSetting(key, '') === 'sent') return;
 
-  const owners = deps
-    .getDb()
-    .prepare(`SELECT DISTINCT owner_user_id FROM family_profiles WHERE is_active = 1`)
-    .all() as Array<{ owner_user_id: string }>;
+  const owners = (await deps.db.all(`SELECT DISTINCT owner_user_id FROM family_profiles WHERE is_active = 1`)) as Array<{ owner_user_id: string }>;
 
   for (const o of owners) {
-    const u = deps.getDb().prepare(`SELECT phone FROM users WHERE id = ?`).get(o.owner_user_id) as { phone?: string } | undefined;
+    const u = (await deps.db.get(`SELECT phone FROM users WHERE id = ?`, o.owner_user_id)) as { phone?: string } | undefined;
     if (!u?.phone) continue;
-    const notes = getUpcomingFamilyReminders(deps, o.owner_user_id);
+    const notes = (await getUpcomingFamilyReminders(deps, o.owner_user_id));
     if (notes.length) {
       await sendTextMessage(config, u.phone, notes.join('\n'));
     }

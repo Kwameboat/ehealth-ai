@@ -125,6 +125,16 @@ const AuthScreen = () => {
             onChangeText={setPassword}
           />
 
+          {mode === 'login' ? (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('ForgotPassword', { identifier: email.trim() })}
+              style={styles.forgotBtn}
+              accessibilityRole="link"
+            >
+              <Text style={styles.forgot}>Forgot password?</Text>
+            </TouchableOpacity>
+          ) : null}
+
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <TouchableOpacity style={styles.primaryBtn} onPress={submit} disabled={busy}>
@@ -197,6 +207,8 @@ const createStyles = (med) => StyleSheet.create({
     fontSize: 16,
   },
   error: { color: '#f87171', marginBottom: 12 },
+  forgotBtn: { alignSelf: 'flex-end', marginTop: -4, marginBottom: 12, paddingVertical: 4 },
+  forgot: { color: med.primary, fontSize: 13.5, fontWeight: '600' },
   phoneRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, width: '100%' },
   phonePrefix: {
     flexDirection: 'row',

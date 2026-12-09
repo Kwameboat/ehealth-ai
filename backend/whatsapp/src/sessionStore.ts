@@ -9,7 +9,7 @@ export interface WaSession {
   expiresAt: string;
 }
 
-export function saveSession(
+export async function saveSession(
   deps: WhatsAppDeps,
   row: {
     userId: string;
@@ -18,26 +18,21 @@ export function saveSession(
     payload: Record<string, unknown>;
     ttlMinutes?: number;
   }
-): string {
+): Promise<string> {
   const id = deps.uuid();
   const ts = deps.now();
   const ttl = row.ttlMinutes ?? 60;
   const expires = new Date(Date.now() + ttl * 60 * 1000).toISOString();
-  deps
-    .getDb()
-    .prepare(
-      `INSERT INTO wa_sessions (id, user_id, phone, session_type, payload, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(id, row.userId, row.phone, row.sessionType, JSON.stringify(row.payload), expires, ts);
+  (await deps.db.run(`INSERT INTO wa_sessions (id, user_id, phone, session_type, payload, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`, id, row.userId, row.phone, row.sessionType, JSON.stringify(row.payload), expires, ts));
   return id;
 }
 
-export function getSession(deps: WhatsAppDeps, id: string): WaSession | null {
-  const row = deps.getDb().prepare(`SELECT * FROM wa_sessions WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+export async function getSession(deps: WhatsAppDeps, id: string): Promise<WaSession | null> {
+  const row = (await deps.db.get(`SELECT * FROM wa_sessions WHERE id = ?`, id)) as Record<string, unknown> | undefined;
   if (!row) return null;
   if (String(row.expires_at) < deps.now()) {
-    deps.getDb().prepare(`DELETE FROM wa_sessions WHERE id = ?`).run(id);
+    (await deps.db.run(`DELETE FROM wa_sessions WHERE id = ?`, id));
     return null;
   }
   let payload: Record<string, unknown> = {};
@@ -56,6 +51,6 @@ export function getSession(deps: WhatsAppDeps, id: string): WaSession | null {
   };
 }
 
-export function deleteSession(deps: WhatsAppDeps, id: string): void {
-  deps.getDb().prepare(`DELETE FROM wa_sessions WHERE id = ?`).run(id);
+export async function deleteSession(deps: WhatsAppDeps, id: string): Promise<void> {
+  (await deps.db.run(`DELETE FROM wa_sessions WHERE id = ?`, id));
 }

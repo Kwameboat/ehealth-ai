@@ -5,13 +5,14 @@
  * activityLogger (plus sign-ins and opening a patient's record), with a
  * plain-language summary. Secret values (passwords, API keys, tokens) are never stored.
  */
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
+const { db } = require('../db');
 
 const RETENTION_DAYS = Math.max(30, parseInt(process.env.ADMIN_ACTIVITY_RETENTION_DAYS || '365', 10) || 365);
 const SECRET_KEY_RE = /pass|secret|token|api_?key|apikey|^key$|authorization|credential/i;
 
-function ensureActivityTable(database = getDb()) {
-  database.exec(`
+async function ensureActivityTable() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS admin_activity (
       id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
@@ -61,20 +62,15 @@ function clientIp(req) {
 }
 
 /** Write one entry. Never throws: logging must not break the action itself. */
-function recordActivity(entry, req) {
+async function recordActivity(entry, req) {
   try {
     const admin = entry.admin || req?.admin || null;
     let details = entry.details === undefined ? null : safeDetails(entry.details);
     let detailsJson = details == null ? null : JSON.stringify(details);
     if (detailsJson && detailsJson.length > 4000) detailsJson = JSON.stringify({ note: 'details too long to keep' });
-    getDb()
-      .prepare(
-        `INSERT INTO admin_activity (id, created_at, admin_id, admin_username, admin_name, kind, action, module, outcome,
+    await db.run(`INSERT INTO admin_activity (id, created_at, admin_id, admin_username, admin_name, kind, action, module, outcome,
            summary, target_type, target_id, target_name, method, path, status, details, ip, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        uuid(),
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, uuid(),
         now(),
         admin?.id || null,
         entry.username || admin?.username || null,
@@ -92,8 +88,7 @@ function recordActivity(entry, req) {
         entry.status || null,
         detailsJson,
         clientIp(req),
-        req ? String(req.get?.('user-agent') || '').slice(0, 200) || null : null
-      );
+        req ? String(req.get?.('user-agent') || '').slice(0, 200) || null : null);
   } catch (err) {
     console.warn('[activity] could not record:', err.message);
   }
@@ -101,38 +96,38 @@ function recordActivity(entry, req) {
 
 // ---------- Turning requests into plain sentences ----------
 
-function lookup(sql, id) {
+async function lookup(sql, id) {
   try {
-    return getDb().prepare(sql).get(id) || null;
+    return await db.get(sql, id) || null;
   } catch {
     return null;
   }
 }
 
 const name = {
-  patient: (id) => {
-    const r = lookup('SELECT full_name, email FROM users WHERE id = ?', id);
+  patient: async (id) => {
+    const r = await lookup('SELECT full_name, email FROM users WHERE id = ?', id);
     return r ? r.full_name || r.email : null;
   },
-  rule: (id) => lookup('SELECT feature_name FROM point_rules WHERE id = ?', id)?.feature_name,
-  pkg: (id) => lookup('SELECT name FROM point_packages WHERE id = ?', id)?.name,
-  doctor: (id) => lookup('SELECT full_name FROM doctors WHERE id = ?', id)?.full_name,
-  provider: (id) => lookup('SELECT full_name FROM home_care_providers WHERE id = ?', id)?.full_name,
-  service: (id) => lookup('SELECT name FROM home_care_services WHERE id = ?', id)?.name,
-  visit: (id) => {
-    const r = lookup('SELECT patient_name FROM home_visits WHERE id = ?', id);
+  rule: async (id) => (await lookup('SELECT feature_name FROM point_rules WHERE id = ?', id))?.feature_name,
+  pkg: async (id) => (await lookup('SELECT name FROM point_packages WHERE id = ?', id))?.name,
+  doctor: async (id) => (await lookup('SELECT full_name FROM doctors WHERE id = ?', id))?.full_name,
+  provider: async (id) => (await lookup('SELECT full_name FROM home_care_providers WHERE id = ?', id))?.full_name,
+  service: async (id) => (await lookup('SELECT name FROM home_care_services WHERE id = ?', id))?.name,
+  visit: async (id) => {
+    const r = await lookup('SELECT patient_name FROM home_visits WHERE id = ?', id);
     return r ? `${r.patient_name}'s visit` : null;
   },
-  consultation: (id) => {
-    const r = lookup(
+  consultation: async (id) => {
+    const r = await lookup(
       `SELECT u.full_name AS p, u.email AS e, d.full_name AS d FROM consultations c
        LEFT JOIN users u ON u.id = c.user_id LEFT JOIN doctors d ON d.id = c.doctor_id WHERE c.id = ?`,
       id
     );
     return r ? `${r.p || r.e || 'patient'} with ${r.d || 'doctor'}` : null;
   },
-  admin: (id) => {
-    const r = lookup('SELECT full_name, username FROM admins WHERE id = ?', id);
+  admin: async (id) => {
+    const r = await lookup('SELECT full_name, username FROM admins WHERE id = ?', id);
     return r ? r.full_name || r.username : null;
   },
 };
@@ -161,6 +156,7 @@ const ROUTES = [
     if (body.isActive === true && Object.keys(body).length === 1) return `Reactivated patient ${q(t)}`;
     return `Edited patient ${q(t)} (${fieldList(body)})`;
   }],
+  ['POST', /^\/users\/([^/]+)\/password-reset-code$/, 'users', 'patient.reset_code', ['patient', name.patient], ({ t }) => `Made a one-time password reset code for ${q(t, 'a patient')}`],
   ['POST', /^\/users\/([^/]+)\/points$/, 'users', 'patient.points', ['patient', name.patient], ({ body, t, res }) => {
     const n = parseInt(body.amount, 10) || 0;
     const s = n >= 0 ? `Added ${n} points to ${q(t, 'a patient')}` : `Removed ${Math.abs(n)} points from ${q(t, 'a patient')}`;
@@ -224,10 +220,10 @@ const ROUTES = [
   ['POST', /^\/home-visits\/providers\/([^/]+)\/login$/, 'homevisits', 'homevisits.provider.login', ['provider', name.provider], ({ t }) => `Set the app login for health worker ${q(t)}`],
   ['POST', /^\/home-visits\/services$/, 'homevisits', 'homevisits.service.create', null, ({ body }) => `Added home-visit service ${q(body.name)}`],
   ['PATCH', /^\/home-visits\/services\/([^/]+)$/, 'homevisits', 'homevisits.service.update', ['service', name.service], ({ body, t }) => `Edited home-visit service ${q(t)} (${fieldList(body)})`],
-  ['PATCH', /^\/home-visits\/([^/]+)$/, 'homevisits', 'homevisits.visit.update', ['visit', name.visit], ({ body, t }) => {
+  ['PATCH', /^\/home-visits\/([^/]+)$/, 'homevisits', 'homevisits.visit.update', ['visit', name.visit], async ({ body, t }) => {
     const bits = [];
     if (body.status) bits.push(`status → ${String(body.status).replace(/_/g, ' ')}`);
-    if (body.providerId !== undefined) bits.push(body.providerId ? `assigned to ${q(name.provider(body.providerId))}` : 'unassigned the health worker');
+    if (body.providerId !== undefined) bits.push(body.providerId ? `assigned to ${q(await name.provider(body.providerId))}` : 'unassigned the health worker');
     const rest = fieldList(body, ['status', 'providerId']);
     if (rest) bits.push(`edited ${rest}`);
     return `Updated ${t || 'a home visit'}: ${bits.join(', ') || 'no changes'}`;
@@ -282,15 +278,15 @@ function matchRoute(method, path) {
  * Express middleware for the admin API (after requireAdminAuth). Records every
  * change, every blocked attempt and opening a patient record, once the response is sent.
  */
-function activityLogger(req, res, next) {
+async function activityLogger(req, res, next) {
   const method = req.method;
   const path = req.path;
   const hit = matchRoute(method, path);
   // Reads are not logged except the ones listed above; blocked reads are.
   if (method === 'GET' && !hit) {
-    res.on('finish', () => {
+    res.on('finish', async () => {
       if (res.statusCode === 403 && req.admin) {
-        recordActivity(
+        await recordActivity(
           { kind: 'denied', action: 'denied', outcome: 'denied', status: 403, summary: `Was blocked from opening ${AREA_NAMES[path.split('/')[1]] || path.split('/')[1] || 'a page'}` },
           req
         );
@@ -304,7 +300,13 @@ function activityLogger(req, res, next) {
   let target = null;
   if (def?.[4] && hit.m[1]) {
     const [type, fn] = def[4];
-    target = { type, id: hit.m[1], name: fn(hit.m[1]) || null };
+    let name = null;
+    try {
+      name = (await fn(hit.m[1])) || null;
+    } catch {
+      /* name stays empty */
+    }
+    target = { type, id: hit.m[1], name };
   }
   const body = req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? { ...req.body } : {};
 
@@ -315,7 +317,7 @@ function activityLogger(req, res, next) {
     return origJson(data);
   };
 
-  res.on('finish', () => {
+  res.on('finish', async () => {
     if (!req.admin) return;
     const status = res.statusCode;
     // An erased patient's name must not stay in the log.
@@ -328,7 +330,7 @@ function activityLogger(req, res, next) {
     }
     let summary;
     try {
-      summary = def ? def[5]({ body, m: hit.m, t: target?.name, res: sent, status, req }) : `${method} ${path}`;
+      summary = def ? await def[5]({ body, m: hit.m, t: target?.name, res: sent, status, req }) : `${method} ${path}`;
     } catch {
       summary = `${method} ${path}`;
     }
@@ -337,7 +339,7 @@ function activityLogger(req, res, next) {
       const why = sent?.error?.message ? ` — ${String(sent.error.message).slice(0, 120)}` : '';
       summary = `Failed: ${summary.charAt(0).toLowerCase()}${summary.slice(1)}${why}`;
     }
-    recordActivity(
+    await recordActivity(
       {
         kind: outcome === 'denied' ? 'denied' : def?.[6] || 'change',
         action: def?.[3] || 'other',
@@ -418,7 +420,7 @@ function rowOut(r) {
   };
 }
 
-function listActivity(query = {}) {
+async function listActivity(query = {}) {
   const limit = Math.min(Math.max(parseInt(query.limit, 10) || 50, 1), 200);
   const { where, params } = buildFilter(query);
   if (query.before) {
@@ -426,31 +428,30 @@ function listActivity(query = {}) {
     params.push(String(query.before));
   }
   const sql = `SELECT * FROM admin_activity ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
-  const rows = getDb().prepare(sql).all(...params, limit + 1);
+  const rows = await db.all(sql, ...params, limit + 1);
   return { items: rows.slice(0, limit).map(rowOut), hasMore: rows.length > limit };
 }
 
-function exportActivity(query = {}) {
+async function exportActivity(query = {}) {
   const { where, params } = buildFilter(query);
   const sql = `SELECT * FROM admin_activity ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT 20000`;
-  return getDb().prepare(sql).all(...params).map(rowOut);
+  return (await db.all(sql, ...params)).map(rowOut);
 }
 
-function activityStats() {
+async function activityStats() {
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const db = getDb();
   return {
-    last24h: db.prepare('SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ?').get(since).c,
-    changes24h: db.prepare("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND kind = 'change' AND outcome = 'ok'").get(since).c,
-    problems24h: db.prepare("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND outcome != 'ok'").get(since).c,
-    signins24h: db.prepare("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND action = 'account.signin' AND outcome = 'ok'").get(since).c,
+    last24h: (await db.get('SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ?', since)).c,
+    changes24h: (await db.get("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND kind = 'change' AND outcome = 'ok'", since)).c,
+    problems24h: (await db.get("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND outcome != 'ok'", since)).c,
+    signins24h: (await db.get("SELECT COUNT(*) AS c FROM admin_activity WHERE created_at >= ? AND action = 'account.signin' AND outcome = 'ok'", since)).c,
   };
 }
 
-function pruneActivity() {
+async function pruneActivity() {
   try {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 3600 * 1000).toISOString();
-    getDb().prepare('DELETE FROM admin_activity WHERE created_at < ?').run(cutoff);
+    await db.run('DELETE FROM admin_activity WHERE created_at < ?', cutoff);
   } catch (err) {
     console.warn('[activity] prune failed:', err.message);
   }

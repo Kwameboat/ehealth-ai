@@ -1,4 +1,5 @@
-const { getDb, now } = require('../db/init');
+const { now } = require('../db/init');
+const { db } = require('../db');
 const { DEFAULT_GEMINI_MODEL, normalizeGeminiModel } = require('./geminiModels');
 
 const SECRET_KEYS = [
@@ -14,25 +15,55 @@ const SECRET_KEYS = [
 ];
 const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite,anthropic/claude-haiku-5.5';
 
+/**
+ * Settings are read on almost every request, so they are kept in memory: loaded at start-up,
+ * updated at once when this server changes one, and re-read every 30 seconds so changes made
+ * through another copy of the server show up here too.
+ */
+const cache = new Map(); // key -> { value, updated_at }
+let refreshTimer = null;
+const REFRESH_MS = Number(process.env.SETTINGS_REFRESH_MS) || 30_000;
+
+async function loadSettings() {
+  const rows = await db.all('SELECT key, value, updated_at FROM system_settings');
+  cache.clear();
+  for (const r of rows) cache.set(r.key, { value: r.value, updated_at: r.updated_at });
+  if (!refreshTimer) {
+    refreshTimer = setInterval(() => {
+      loadSettings().catch((err) => console.warn('[settings] refresh failed:', err.message));
+    }, REFRESH_MS);
+    refreshTimer.unref();
+  }
+}
+
 function getSetting(key, fallback = null) {
-  const row = getDb().prepare('SELECT value FROM system_settings WHERE key = ?').get(key);
-  if (row?.value) return row.value;
+  const v = cache.get(key)?.value;
+  if (v) return v;
   return fallback;
 }
 
+/** Updates memory at once; resolves when the database has it too. */
 function setSetting(key, value) {
-  getDb()
-    .prepare(
+  const ts = now();
+  cache.set(key, { value: String(value), updated_at: ts });
+  return db
+    .run(
       `INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      key,
+      String(value),
+      ts
     )
-    .run(key, String(value), now());
+    .catch((err) => {
+      console.error(`[settings] could not save ${key}:`, err.message);
+      throw err;
+    });
 }
 
 function getAllSettings(includeSecrets = false) {
-  const rows = getDb().prepare('SELECT key, value, updated_at FROM system_settings ORDER BY key').all();
   const out = {};
-  for (const r of rows) {
+  for (const key of [...cache.keys()].sort()) {
+    const r = { key, ...cache.get(key) };
     if (SECRET_KEYS.includes(r.key) && !includeSecrets) {
       out[r.key] = {
         value: r.value ? maskSecret(r.value) : '',
@@ -135,18 +166,18 @@ function getSignupBonus() {
   return parseInt(getSetting('signup_bonus_points', '100'), 10) || 0;
 }
 
-function migrateLegacyGeminiModel() {
-  const row = getDb().prepare('SELECT value FROM system_settings WHERE key = ?').get('gemini_model');
-  if (!row?.value) return;
-  const current = row.value.trim().replace(/^models\//, '');
+async function migrateLegacyGeminiModel() {
+  const value = getSetting('gemini_model');
+  if (!value) return;
+  const current = value.trim().replace(/^models\//, '');
   const next = normalizeGeminiModel(current);
   if (next !== current) {
-    setSetting('gemini_model', next);
+    await setSetting('gemini_model', next);
     console.log(`Upgraded gemini_model: ${current} -> ${next}`);
   }
 }
 
-function syncEnvToDatabase() {
+async function syncEnvToDatabase() {
   const pairs = [
     ['gemini_api_key', process.env.GEMINI_API_KEY],
     ['paystack_secret_key', process.env.PAYSTACK_SECRET_KEY],
@@ -158,12 +189,13 @@ function syncEnvToDatabase() {
     ['whatsapp_webhook_secret', process.env.WHATSAPP_WEBHOOK_SECRET],
   ];
   for (const [key, val] of pairs) {
-    if (val && !getSetting(key)) setSetting(key, val);
+    if (val && !getSetting(key)) await setSetting(key, val);
   }
-  if (!getSetting('payment_currency')) setSetting('payment_currency', 'GHS');
+  if (!getSetting('payment_currency')) await setSetting('payment_currency', 'GHS');
 }
 
 module.exports = {
+  loadSettings,
   getSetting,
   setSetting,
   getAllSettings,

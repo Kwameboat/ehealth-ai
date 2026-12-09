@@ -237,6 +237,24 @@ function createWrapper(SQL, dbPath) {
         },
       };
     },
+    /** Explicit transaction (used by the async db.tx): saving to disk waits until commit. */
+    begin() {
+      rawDb.run('BEGIN TRANSACTION');
+      txnDepth += 1;
+    },
+    commit() {
+      rawDb.run('COMMIT');
+      txnDepth -= 1;
+      persist();
+    },
+    rollback() {
+      txnDepth = Math.max(0, txnDepth - 1);
+      try {
+        rawDb.run('ROLLBACK');
+      } catch (_) {
+        /* ignore */
+      }
+    },
     transaction(fn) {
       return () => {
         rawDb.run('BEGIN TRANSACTION');

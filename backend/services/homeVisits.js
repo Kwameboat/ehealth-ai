@@ -3,7 +3,8 @@
  * physiotherapist, caregiver…) to come to their home. Admin dispatches.
  */
 const crypto = require('crypto');
-const { getDb, uuid, now } = require('../db/init');
+const { db } = require('../db');
+const { uuid, now } = require('../db/init');
 
 const STATUSES = ['requested', 'confirmed', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show'];
 const ACTIVE_STATUSES = ['requested', 'confirmed', 'on_the_way', 'in_progress'];
@@ -114,12 +115,12 @@ const VISIT_SELECT = `
   LEFT JOIN home_care_providers p ON p.id = v.provider_id
   LEFT JOIN users u ON u.id = v.user_id`;
 
-function getVisit(id) {
-  return getDb().prepare(`${VISIT_SELECT} WHERE v.id = ?`).get(id);
+async function getVisit(id) {
+  return await db.get(`${VISIT_SELECT} WHERE v.id = ?`, id);
 }
 
-function getVisitByPaystackReference(reference) {
-  return getDb().prepare(`${VISIT_SELECT} WHERE v.paystack_reference = ?`).get(reference);
+async function getVisitByPaystackReference(reference) {
+  return await db.get(`${VISIT_SELECT} WHERE v.paystack_reference = ?`, reference);
 }
 
 /** Patient-facing view. Provider phone is shared only once the visit is confirmed. */
@@ -222,27 +223,27 @@ function paymentLine(v) {
 
 // ---------- App notifications (sound + phone notification; see services/notifications.js) ----------
 
-function appNotify(userId, opts) {
+async function appNotify(userId, opts) {
   if (!userId) return;
   try {
-    require('./notifications').notifyUser(userId, opts);
+    await require('./notifications').notifyUser(userId, opts);
   } catch (err) {
     console.warn('[home-visits] app notification failed:', err.message);
   }
 }
 
-function providerUserId(providerId) {
+async function providerUserId(providerId) {
   if (!providerId) return null;
-  const p = getDb().prepare(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`).get(providerId);
+  const p = await db.get(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`, providerId);
   return p && p.is_active && p.user_id ? p.user_id : null;
 }
 
 /** New visit for a health professional: rings for up to 60 s until they open it. */
-function notifyAssignment(visitId) {
-  const v = getVisit(visitId);
+async function notifyAssignment(visitId) {
+  const v = await getVisit(visitId);
   if (!v) return;
   const when = `${formatVisitDate(v.scheduled_date)}, ${TIME_WINDOWS[v.time_window] || v.time_window}`;
-  appNotify(providerUserId(v.provider_id), {
+  await appNotify(await providerUserId(v.provider_id), {
     kind: 'assignment',
     ring: true,
     title: 'New home visit assigned to you',
@@ -252,11 +253,11 @@ function notifyAssignment(visitId) {
   });
 }
 
-function appNotifyVisit(v, event, when) {
+async function appNotifyVisit(v, event, when) {
   const patient = v.user_id;
   const screen = 'HomeVisit';
   if (event === 'booked') {
-    appNotify(patient, {
+    await appNotify(patient, {
       kind: 'visit',
       title: 'Home visit request received',
       body: `${v.service_name} for ${v.patient_name} · ${when}. We'll confirm and assign a health professional shortly.`,
@@ -264,7 +265,7 @@ function appNotifyVisit(v, event, when) {
       refId: v.id,
     });
   } else if (event === 'confirmed' && v.provider_id) {
-    appNotify(patient, {
+    await appNotify(patient, {
       kind: 'visit',
       title: 'Home visit confirmed',
       body: `${v.provider_name} (${v.provider_profession}) will visit ${v.patient_name} · ${when}.`,
@@ -272,7 +273,7 @@ function appNotifyVisit(v, event, when) {
       refId: v.id,
     });
   } else if (event === 'on_the_way') {
-    appNotify(patient, {
+    await appNotify(patient, {
       kind: 'visit',
       title: 'Your health professional is on the way',
       body: `${v.provider_name || 'Your health professional'} is on the way for visit ${v.reference_code}.`,
@@ -280,7 +281,7 @@ function appNotifyVisit(v, event, when) {
       refId: v.id,
     });
   } else if (event === 'completed') {
-    appNotify(patient, {
+    await appNotify(patient, {
       kind: 'visit',
       title: 'Home visit completed',
       body: `Thank you for using eHealth AI home care (${v.reference_code}). Visit notes are in the app.`,
@@ -288,14 +289,14 @@ function appNotifyVisit(v, event, when) {
       refId: v.id,
     });
   } else if (event === 'cancelled') {
-    appNotify(patient, {
+    await appNotify(patient, {
       kind: 'visit',
       title: 'Home visit cancelled',
       body: `Your home visit ${v.reference_code} (${when}) has been cancelled.${v.cancel_reason ? ` Reason: ${v.cancel_reason}` : ''}`,
       screen,
       refId: v.id,
     });
-    appNotify(providerUserId(v.provider_id), {
+    await appNotify(await providerUserId(v.provider_id), {
       kind: 'visit',
       title: 'Home visit cancelled',
       body: `${v.reference_code} · ${v.patient_name} · ${when} has been cancelled.`,
@@ -305,12 +306,12 @@ function appNotifyVisit(v, event, when) {
   }
 }
 
-function notify(visitId, event) {
-  const v = getVisit(visitId);
+async function notify(visitId, event) {
+  const v = await getVisit(visitId);
   if (!v) return;
   const when = `${formatVisitDate(v.scheduled_date)}, ${TIME_WINDOWS[v.time_window] || v.time_window}`;
   const jobs = [];
-  appNotifyVisit(v, event, when);
+  await appNotifyVisit(v, event, when);
 
   if (event === 'booked') {
     jobs.push(
@@ -394,29 +395,22 @@ function notify(visitId, event) {
 
 // ---------- Booking ----------
 
-function listActiveServices() {
-  return getDb()
-    .prepare(`SELECT * FROM home_care_services WHERE is_active = 1 ORDER BY sort_order, name`)
-    .all()
+async function listActiveServices() {
+  return (await db.all(`SELECT * FROM home_care_services WHERE is_active = 1 ORDER BY sort_order, name`))
     .map(mapService);
 }
 
-function createVisit(userId, body = {}) {
-  const db = getDb();
-  const service = db
-    .prepare(`SELECT * FROM home_care_services WHERE id = ? AND is_active = 1`)
-    .get(String(body.serviceId || ''));
+async function createVisit(userId, body = {}) {
+  const service = await db.get(`SELECT * FROM home_care_services WHERE id = ? AND is_active = 1`, String(body.serviceId || ''));
   if (!service) throw httpError(400, 'Please choose a service');
 
-  const user = db.prepare(`SELECT id, full_name, phone FROM users WHERE id = ?`).get(userId);
+  const user = await db.get(`SELECT id, full_name, phone FROM users WHERE id = ?`, userId);
   if (!user) throw httpError(401, 'Login required');
 
   let patientName = cleanText(body.patientName, 120);
   let familyProfileId = null;
   if (body.familyProfileId) {
-    const profile = db
-      .prepare(`SELECT * FROM family_profiles WHERE id = ? AND owner_user_id = ? AND is_active = 1`)
-      .get(String(body.familyProfileId), userId);
+    const profile = await db.get(`SELECT * FROM family_profiles WHERE id = ? AND owner_user_id = ? AND is_active = 1`, String(body.familyProfileId), userId);
     if (!profile) throw httpError(400, 'Family profile not found');
     familyProfileId = profile.id;
     patientName = patientName || profile.display_name;
@@ -449,25 +443,18 @@ function createVisit(userId, body = {}) {
     body.latitude != null && body.longitude != null &&
     Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 
-  const active = db
-    .prepare(
-      `SELECT COUNT(*) AS c FROM home_visits WHERE user_id = ? AND status IN (${ACTIVE_STATUSES.map(() => '?').join(',')})`
-    )
-    .get(userId, ...ACTIVE_STATUSES).c;
+  const active = (await db.get(`SELECT COUNT(*) AS c FROM home_visits WHERE user_id = ? AND status IN (${ACTIVE_STATUSES.map(() => '?').join(',')})`, userId, ...ACTIVE_STATUSES)).c;
   if (active >= MAX_ACTIVE_PER_USER) {
     throw httpError(429, `You already have ${active} upcoming visits. Cancel or complete one before booking another.`);
   }
 
   const id = uuid();
   const ts = now();
-  db.prepare(
-    `INSERT INTO home_visits
+  await db.run(`INSERT INTO home_visits
      (id, reference_code, user_id, service_id, family_profile_id, patient_name, patient_phone, address, landmark, area,
       gps_address, latitude, longitude, scheduled_date, time_window, reason, status, payment_method, payment_status,
       amount_kobo, currency, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, 'unpaid', ?, ?, ?, ?)`
-  ).run(
-    id,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, 'unpaid', ?, ?, ?, ?)`, id,
     makeReferenceCode(),
     userId,
     service.id,
@@ -487,46 +474,37 @@ function createVisit(userId, body = {}) {
     service.base_fee_kobo,
     service.currency || 'GHS',
     ts,
-    ts
-  );
+    ts);
 
   // Save the phone on the account if the user had none (helps WhatsApp linking too).
   if (!user.phone && !familyProfileId) {
     try {
-      db.prepare(`UPDATE users SET phone = ?, updated_at = ? WHERE id = ? AND (phone IS NULL OR phone = '')`).run(
-        patientPhone,
+      await db.run(`UPDATE users SET phone = ?, updated_at = ? WHERE id = ? AND (phone IS NULL OR phone = '')`, patientPhone,
         ts,
-        userId
-      );
+        userId);
     } catch {
       /* phone already used by another account — ignore */
     }
   }
 
-  notify(id, 'booked');
-  return getVisit(id);
+  await notify(id, 'booked');
+  return await getVisit(id);
 }
 
-function listUserVisits(userId) {
-  return getDb()
-    .prepare(`${VISIT_SELECT} WHERE v.user_id = ? ORDER BY v.scheduled_date DESC, v.created_at DESC LIMIT 50`)
-    .all(userId);
+async function listUserVisits(userId) {
+  return await db.all(`${VISIT_SELECT} WHERE v.user_id = ? ORDER BY v.scheduled_date DESC, v.created_at DESC LIMIT 50`, userId);
 }
 
-function cancelVisitByUser(userId, visitId, reason) {
-  const v = getVisit(visitId);
+async function cancelVisitByUser(userId, visitId, reason) {
+  const v = await getVisit(visitId);
   if (!v || v.user_id !== userId) throw httpError(404, 'Visit not found');
   if (!USER_CANCELLABLE.includes(v.status)) {
     throw httpError(400, 'This visit can no longer be cancelled in the app. Please call support.');
   }
   const paymentStatus = v.payment_status === 'paid' ? 'refund_due' : v.payment_status;
-  getDb()
-    .prepare(
-      `UPDATE home_visits SET status = 'cancelled', payment_status = ?, cancel_reason = ?, updated_at = ? WHERE id = ?`
-    )
-    .run(paymentStatus, cleanText(reason, 300) || 'Cancelled by patient', now(), visitId);
-  notify(visitId, 'cancelled');
-  return getVisit(visitId);
+  await db.run(`UPDATE home_visits SET status = 'cancelled', payment_status = ?, cancel_reason = ?, updated_at = ? WHERE id = ?`, paymentStatus, cleanText(reason, 300) || 'Cancelled by patient', now(), visitId);
+  await notify(visitId, 'cancelled');
+  return await getVisit(visitId);
 }
 
 // ---------- Payments (Paystack) ----------
@@ -537,23 +515,21 @@ function isPaystackSuccess(data) {
 }
 
 /** Idempotent — called from the webhook, the callback page and the app's "Confirm payment". */
-function completeHomeVisitPayment(reference, paystackData) {
-  const v = getVisitByPaystackReference(reference);
+async function completeHomeVisitPayment(reference, paystackData) {
+  const v = await getVisitByPaystackReference(reference);
   if (!v) throw httpError(404, 'Home visit payment not found');
   if (v.payment_status === 'paid') return { visit: v, alreadyCompleted: true };
   if (!isPaystackSuccess(paystackData)) throw httpError(400, 'Payment was not successful');
   const paid = Number(paystackData?.amount) || 0;
   if (paid > 0 && paid < v.amount_kobo) throw httpError(400, 'Paid amount does not match the visit fee');
-  getDb()
-    .prepare(`UPDATE home_visits SET payment_status = 'paid', payment_method = 'paystack', updated_at = ? WHERE id = ?`)
-    .run(now(), v.id);
-  return { visit: getVisit(v.id), alreadyCompleted: false };
+  await db.run(`UPDATE home_visits SET payment_status = 'paid', payment_method = 'paystack', updated_at = ? WHERE id = ?`, now(), v.id);
+  return { visit: await getVisit(v.id), alreadyCompleted: false };
 }
 
 async function startHomeVisitPayment(userId, visitId, callbackUrl) {
   const { initializeTransaction, verifyTransaction, isConfigured } = require('./paystack');
   if (!isConfigured()) throw httpError(503, 'Online payment is not available. Choose pay at visit.');
-  const v = getVisit(visitId);
+  const v = await getVisit(visitId);
   if (!v || v.user_id !== userId) throw httpError(404, 'Visit not found');
   if (v.payment_status === 'paid') throw httpError(400, 'This visit is already paid');
   if (!ACTIVE_STATUSES.includes(v.status)) throw httpError(400, 'This visit is no longer active');
@@ -564,7 +540,7 @@ async function startHomeVisitPayment(userId, visitId, callbackUrl) {
     try {
       const data = await verifyTransaction(v.paystack_reference);
       if (isPaystackSuccess(data)) {
-        completeHomeVisitPayment(v.paystack_reference, data);
+        await completeHomeVisitPayment(v.paystack_reference, data);
         throw httpError(400, 'This visit is already paid');
       }
     } catch (err) {
@@ -590,27 +566,23 @@ async function startHomeVisitPayment(userId, visitId, callbackUrl) {
       ],
     },
   });
-  getDb()
-    .prepare(
-      `UPDATE home_visits SET paystack_reference = ?, paystack_url = ?, payment_status = 'pending', payment_method = 'paystack', updated_at = ? WHERE id = ?`
-    )
-    .run(reference, init.authorization_url || '', now(), v.id);
+  await db.run(`UPDATE home_visits SET paystack_reference = ?, paystack_url = ?, payment_status = 'pending', payment_method = 'paystack', updated_at = ? WHERE id = ?`, reference, init.authorization_url || '', now(), v.id);
   return { authorizationUrl: init.authorization_url, reference, amountKobo: v.amount_kobo };
 }
 
 async function verifyHomeVisitPayment(userId, reference) {
   const { verifyTransaction } = require('./paystack');
-  const v = getVisitByPaystackReference(reference);
+  const v = await getVisitByPaystackReference(reference);
   if (!v) throw httpError(404, 'Payment not found');
   if (v.user_id !== userId) throw httpError(403, 'Forbidden');
   if (v.payment_status === 'paid') return { visit: v, alreadyCompleted: true };
   const data = await verifyTransaction(reference);
-  return completeHomeVisitPayment(reference, data);
+  return await completeHomeVisitPayment(reference, data);
 }
 
 /** "I've paid" button in the app: re-check the visit's latest Paystack checkout. */
 async function checkVisitPayment(userId, visitId) {
-  const v = getVisit(visitId);
+  const v = await getVisit(visitId);
   if (!v || v.user_id !== userId) throw httpError(404, 'Visit not found');
   if (v.payment_status === 'paid') return { visit: v, alreadyCompleted: true };
   if (!v.paystack_reference) throw httpError(400, 'No online payment has been started for this visit');
@@ -619,7 +591,7 @@ async function checkVisitPayment(userId, visitId) {
 
 // ---------- Admin ----------
 
-function listVisitsForAdmin({ status, q } = {}) {
+async function listVisitsForAdmin({ status, q } = {}) {
   const where = [];
   const params = [];
   if (status === 'active') {
@@ -637,16 +609,16 @@ function listVisitsForAdmin({ status, q } = {}) {
   const sql = `${VISIT_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY CASE WHEN v.status IN ('requested') THEN 0 WHEN v.status IN ('confirmed','on_the_way','in_progress') THEN 1 ELSE 2 END,
              v.scheduled_date ASC, v.created_at DESC LIMIT 200`;
-  const rows = getDb().prepare(sql).all(...params);
+  const rows = await db.all(sql, ...params);
   const counts = {};
-  for (const r of getDb().prepare(`SELECT status, COUNT(*) AS c FROM home_visits GROUP BY status`).all()) {
+  for (const r of await db.all(`SELECT status, COUNT(*) AS c FROM home_visits GROUP BY status`)) {
     counts[r.status] = r.c;
   }
   return { visits: rows.map(mapVisitForAdmin), counts };
 }
 
-function updateVisitByAdmin(visitId, body = {}) {
-  const v = getVisit(visitId);
+async function updateVisitByAdmin(visitId, body = {}) {
+  const v = await getVisit(visitId);
   if (!v) throw httpError(404, 'Visit not found');
   const sets = [];
   const params = [];
@@ -657,9 +629,7 @@ function updateVisitByAdmin(visitId, body = {}) {
 
   if (body.providerId !== undefined) {
     if (body.providerId) {
-      const p = getDb()
-        .prepare(`SELECT id FROM home_care_providers WHERE id = ? AND is_active = 1`)
-        .get(String(body.providerId));
+      const p = await db.get(`SELECT id FROM home_care_providers WHERE id = ? AND is_active = 1`, String(body.providerId));
       if (!p) throw httpError(400, 'Health professional not found');
       set('provider_id', p.id);
     } else {
@@ -708,16 +678,16 @@ function updateVisitByAdmin(visitId, body = {}) {
   if (body.visitSummary !== undefined) set('visit_summary', cleanText(body.visitSummary, 2000));
   if (body.cancelReason !== undefined) set('cancel_reason', cleanText(body.cancelReason, 300));
 
-  if (!sets.length) return getVisit(visitId);
+  if (!sets.length) return await getVisit(visitId);
   set('updated_at', now());
   params.push(visitId);
-  getDb().prepare(`UPDATE home_visits SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  await db.run(`UPDATE home_visits SET ${sets.join(', ')} WHERE id = ?`, ...params);
 
   const providerChanged = body.providerId !== undefined && (body.providerId || null) !== v.provider_id;
   if (providerChanged) {
-    getDb().prepare(`UPDATE home_visits SET provider_seen_at = NULL WHERE id = ?`).run(visitId);
+    await db.run(`UPDATE home_visits SET provider_seen_at = NULL WHERE id = ?`, visitId);
     if (v.provider_id && !['completed', 'cancelled'].includes(v.status)) {
-      appNotify(providerUserId(v.provider_id), {
+      await appNotify(await providerUserId(v.provider_id), {
         kind: 'visit',
         title: 'Home visit moved',
         body: `${v.reference_code} · ${v.patient_name} has been given to another health professional.`,
@@ -725,14 +695,14 @@ function updateVisitByAdmin(visitId, body = {}) {
         refId: v.id,
       });
     }
-    if (providerAfter && !['completed', 'cancelled'].includes(nextStatus)) notifyAssignment(visitId);
+    if (providerAfter && !['completed', 'cancelled'].includes(nextStatus)) await notifyAssignment(visitId);
   }
   if (nextStatus !== v.status) {
-    if (['confirmed', 'on_the_way', 'completed', 'cancelled'].includes(nextStatus)) notify(visitId, nextStatus);
+    if (['confirmed', 'on_the_way', 'completed', 'cancelled'].includes(nextStatus)) await notify(visitId, nextStatus);
   } else if (providerChanged && nextStatus === 'confirmed') {
-    notify(visitId, 'confirmed');
+    await notify(visitId, 'confirmed');
   }
-  return getVisit(visitId);
+  return await getVisit(visitId);
 }
 
 // ---------- Health professional app (login → dashboard) ----------
@@ -740,47 +710,42 @@ function updateVisitByAdmin(visitId, body = {}) {
 const bcrypt = require('bcryptjs');
 
 /** The provider linked to an app account, or null for ordinary patients. */
-function getProviderForUser(userId) {
+async function getProviderForUser(userId) {
   if (!userId) return null;
-  return getDb().prepare(`SELECT * FROM home_care_providers WHERE user_id = ?`).get(userId) || null;
+  return await db.get(`SELECT * FROM home_care_providers WHERE user_id = ?`, userId) || null;
 }
 
 /** Added to every user object the app receives (login, register, /me). */
-function roleInfoForUser(userId) {
-  const p = getProviderForUser(userId);
+async function roleInfoForUser(userId) {
+  const p = await getProviderForUser(userId);
   if (!p || !p.is_active) return { role: 'patient' };
   return { role: 'provider', providerId: p.id, profession: p.profession };
 }
 
 /** Admin creates or resets a professional's app login. */
-function setProviderLogin(providerId, { email, password } = {}) {
-  const db = getDb();
-  const provider = db.prepare(`SELECT * FROM home_care_providers WHERE id = ?`).get(providerId);
+async function setProviderLogin(providerId, { email, password } = {}) {
+  const provider = await db.get(`SELECT * FROM home_care_providers WHERE id = ?`, providerId);
   if (!provider) throw httpError(404, 'Health professional not found');
   const normalized = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw httpError(400, 'Enter a valid email address');
   if (password && String(password).length < 8) throw httpError(400, 'Password must be at least 8 characters');
 
   const ts = now();
-  const owner = db.prepare(`SELECT id FROM users WHERE email = ?`).get(normalized);
+  const owner = await db.get(`SELECT id FROM users WHERE email = ?`, normalized);
 
   if (provider.user_id) {
     if (owner && owner.id !== provider.user_id) {
       throw httpError(409, 'That email is already used by another account');
     }
-    db.prepare(`UPDATE users SET email = ?, full_name = ?, is_active = ?, updated_at = ? WHERE id = ?`).run(
-      normalized,
+    await db.run(`UPDATE users SET email = ?, full_name = ?, is_active = ?, updated_at = ? WHERE id = ?`, normalized,
       provider.full_name,
       provider.is_active ? 1 : 0,
       ts,
-      provider.user_id
-    );
+      provider.user_id);
     if (password) {
-      db.prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`).run(
-        bcrypt.hashSync(String(password), 10),
+      await db.run(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, await bcrypt.hash(String(password), 10),
         ts,
-        provider.user_id
-      );
+        provider.user_id);
     }
     return { userId: provider.user_id, created: false };
   }
@@ -790,19 +755,17 @@ function setProviderLogin(providerId, { email, password } = {}) {
   }
   if (!password) throw httpError(400, 'Set a password for the new login');
   const userId = uuid();
-  db.prepare(
-    `INSERT INTO users (id, email, password_hash, full_name, points_balance, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
-  ).run(userId, normalized, bcrypt.hashSync(String(password), 10), provider.full_name, provider.is_active ? 1 : 0, ts, ts);
-  db.prepare(`UPDATE home_care_providers SET user_id = ?, updated_at = ? WHERE id = ?`).run(userId, ts, providerId);
+  await db.run(`INSERT INTO users (id, email, password_hash, full_name, points_balance, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 0, ?, ?, ?)`, userId, normalized, await bcrypt.hash(String(password), 10), provider.full_name, provider.is_active ? 1 : 0, ts, ts);
+  await db.run(`UPDATE home_care_providers SET user_id = ?, updated_at = ? WHERE id = ?`, userId, ts, providerId);
   return { userId, created: true };
 }
 
 /** Keep the linked login in step when admin (de)activates a professional. */
-function syncProviderLoginActive(providerId) {
-  const p = getDb().prepare(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`).get(providerId);
+async function syncProviderLoginActive(providerId) {
+  const p = await db.get(`SELECT user_id, is_active FROM home_care_providers WHERE id = ?`, providerId);
   if (p?.user_id) {
-    getDb().prepare(`UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?`).run(p.is_active ? 1 : 0, now(), p.user_id);
+    await db.run(`UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?`, p.is_active ? 1 : 0, now(), p.user_id);
   }
 }
 
@@ -841,17 +804,13 @@ function mapVisitForProvider(v) {
   };
 }
 
-function listProviderVisits(providerId, scope = 'upcoming') {
+async function listProviderVisits(providerId, scope = 'upcoming') {
   const done = scope === 'completed';
   const statuses = done ? ['completed', 'no_show'] : ['confirmed', 'on_the_way', 'in_progress'];
-  const rows = getDb()
-    .prepare(
-      `${VISIT_SELECT} WHERE v.provider_id = ? AND v.status IN (${statuses.map(() => '?').join(',')})
+  const rows = await db.all(`${VISIT_SELECT} WHERE v.provider_id = ? AND v.status IN (${statuses.map(() => '?').join(',')})
        ORDER BY v.scheduled_date ${done ? 'DESC' : 'ASC'},
                 CASE v.time_window WHEN 'morning' THEN 0 WHEN 'afternoon' THEN 1 ELSE 2 END
-       LIMIT 100`
-    )
-    .all(providerId, ...statuses);
+       LIMIT 100`, providerId, ...statuses);
   return rows.map(mapVisitForProvider);
 }
 
@@ -861,8 +820,8 @@ const PROVIDER_TRANSITIONS = {
   in_progress: ['completed'],
 };
 
-function providerUpdateVisit(providerId, visitId, { status, visitSummary, cashCollected } = {}) {
-  const v = getVisit(visitId);
+async function providerUpdateVisit(providerId, visitId, { status, visitSummary, cashCollected } = {}) {
+  const v = await getVisit(visitId);
   if (!v || v.provider_id !== providerId) throw httpError(404, 'Visit not found');
   const allowed = PROVIDER_TRANSITIONS[v.status] || [];
   if (!allowed.includes(status)) throw httpError(400, `This visit is ${STATUS_LABELS[v.status] || v.status} and can’t move to that step`);
@@ -873,28 +832,24 @@ function providerUpdateVisit(providerId, visitId, { status, visitSummary, cashCo
     update.visitSummary = notes;
     if (cashCollected && !['paid', 'waived', 'refunded'].includes(v.payment_status)) {
       update.paymentStatus = 'paid';
-      getDb().prepare(`UPDATE home_visits SET payment_method = 'pay_on_visit' WHERE id = ?`).run(visitId);
+      await db.run(`UPDATE home_visits SET payment_method = 'pay_on_visit' WHERE id = ?`, visitId);
     }
   }
-  return updateVisitByAdmin(visitId, update);
+  return await updateVisitByAdmin(visitId, update);
 }
 
 /** "Can't attend": hand the visit back to admin for re-assignment. */
-function providerDeclineVisit(providerId, visitId, reason) {
-  const v = getVisit(visitId);
+async function providerDeclineVisit(providerId, visitId, reason) {
+  const v = await getVisit(visitId);
   if (!v || v.provider_id !== providerId) throw httpError(404, 'Visit not found');
   if (v.status !== 'confirmed') throw httpError(400, 'Only confirmed visits that haven’t started can be handed back');
   const note = `[${now().slice(0, 16).replace('T', ' ')}] ${v.provider_name} can't attend: ${cleanText(reason, 300) || 'no reason given'}`;
-  getDb()
-    .prepare(
-      `UPDATE home_visits SET provider_id = NULL, status = 'requested', admin_notes = TRIM(COALESCE(admin_notes, '') || char(10) || ?), updated_at = ? WHERE id = ?`
-    )
-    .run(note, now(), visitId);
+  await db.run(`UPDATE home_visits SET provider_id = NULL, status = 'requested', admin_notes = TRIM(COALESCE(admin_notes, '') || char(10) || ?), updated_at = ? WHERE id = ?`, note, now(), visitId);
   const ops = process.env.HOME_VISIT_ALERT_PHONE;
   if (ops) {
     sendWhatsApp(ops, `⚠️ ${v.provider_name} can't attend ${v.reference_code} (${v.patient_name}, ${formatVisitDate(v.scheduled_date)}). Please re-assign in Admin → Home Visits.`);
   }
-  return getVisit(visitId);
+  return await getVisit(visitId);
 }
 
 module.exports = {

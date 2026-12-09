@@ -18,7 +18,7 @@ function computeNextFire(times: string[], from = new Date()): string {
   return (candidates[0] || new Date(from.getTime() + 3600000)).toISOString();
 }
 
-export function createMedicationReminder(
+export async function createMedicationReminder(
   deps: WhatsAppDeps,
   row: {
     userId: string;
@@ -28,22 +28,16 @@ export function createMedicationReminder(
     scheduleTimes: string[];
     durationDays?: number;
   }
-): string {
+): Promise<string> {
   const id = deps.uuid();
   const ts = deps.now();
   const duration = row.durationDays ?? 7;
   const endsAt = new Date(Date.now() + duration * 86400000).toISOString();
   const nextFire = computeNextFire(row.scheduleTimes);
 
-  deps
-    .getDb()
-    .prepare(
-      `INSERT INTO medication_reminders
+  (await deps.db.run(`INSERT INTO medication_reminders
        (id, user_id, profile_id, medication_name, dosage_text, schedule_times, duration_days, ends_at, next_fire_at, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-    )
-    .run(
-      id,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, id,
       row.userId,
       row.profileId || null,
       row.medicationName,
@@ -53,8 +47,7 @@ export function createMedicationReminder(
       endsAt,
       nextFire,
       ts,
-      ts
-    );
+      ts));
   return id;
 }
 
@@ -68,7 +61,7 @@ export async function offerReminderSetup(
   if (!extract.medicationName && !extract.dosageInstructions) return;
 
   const times = extract.suggestedTimes?.length ? extract.suggestedTimes : ['08:00', '20:00'];
-  const sessionId = saveSession(deps, {
+  const sessionId = (await saveSession(deps, {
     userId,
     phone,
     sessionType: 'reminder_setup',
@@ -80,7 +73,7 @@ export async function offerReminderSetup(
       deliveryMedications: extract.deliveryMedications || [],
     },
     ttlMinutes: 120,
-  });
+  }));
 
   const timeLabel = times.join(' & ');
   await sendButtonsMessage(config, phone, {
@@ -93,8 +86,8 @@ export async function offerReminderSetup(
   });
 }
 
-export function activateReminderFromSession(deps: WhatsAppDeps, sessionId: string, userId: string): string | null {
-  const row = deps.getDb().prepare(`SELECT * FROM wa_sessions WHERE id = ?`).get(sessionId) as Record<string, unknown> | undefined;
+export async function activateReminderFromSession(deps: WhatsAppDeps, sessionId: string, userId: string): Promise<string | null> {
+  const row = (await deps.db.get(`SELECT * FROM wa_sessions WHERE id = ?`, sessionId)) as Record<string, unknown> | undefined;
   if (!row || String(row.user_id) !== userId) return null;
   let payload: Record<string, unknown> = {};
   try {
@@ -103,49 +96,40 @@ export function activateReminderFromSession(deps: WhatsAppDeps, sessionId: strin
     return null;
   }
   const times = Array.isArray(payload.scheduleTimes) ? payload.scheduleTimes.map(String) : ['08:00', '20:00'];
-  const id = createMedicationReminder(deps, {
+  const id = (await createMedicationReminder(deps, {
     userId,
     medicationName: String(payload.medicationName || 'Medication'),
     dosageText: String(payload.dosageText || 'As prescribed'),
     scheduleTimes: times,
     durationDays: Number(payload.durationDays) || 7,
-  });
-  deps.getDb().prepare(`DELETE FROM wa_sessions WHERE id = ?`).run(sessionId);
+  }));
+  (await deps.db.run(`DELETE FROM wa_sessions WHERE id = ?`, sessionId));
   return id;
 }
 
-export function markReminderTaken(deps: WhatsAppDeps, reminderId: string, userId: string): boolean {
-  const r = deps.getDb().prepare(`SELECT * FROM medication_reminders WHERE id = ? AND user_id = ?`).get(reminderId, userId) as
+export async function markReminderTaken(deps: WhatsAppDeps, reminderId: string, userId: string): Promise<boolean> {
+  const r = (await deps.db.get(`SELECT * FROM medication_reminders WHERE id = ? AND user_id = ?`, reminderId, userId)) as
     | Record<string, unknown>
     | undefined;
   if (!r) return false;
   const ts = deps.now();
-  deps.getDb().prepare(`UPDATE medication_reminders SET adherence_count = adherence_count + 1, updated_at = ? WHERE id = ?`).run(ts, reminderId);
-  deps
-    .getDb()
-    .prepare(`INSERT INTO reminder_events (id, reminder_id, user_id, event_type, created_at) VALUES (?, ?, ?, 'taken', ?)`)
-    .run(deps.uuid(), reminderId, userId, ts);
+  (await deps.db.run(`UPDATE medication_reminders SET adherence_count = adherence_count + 1, updated_at = ? WHERE id = ?`, ts, reminderId));
+  (await deps.db.run(`INSERT INTO reminder_events (id, reminder_id, user_id, event_type, created_at) VALUES (?, ?, ?, 'taken', ?)`, deps.uuid(), reminderId, userId, ts));
   return true;
 }
 
-export function snoozeReminder(deps: WhatsAppDeps, reminderId: string, userId: string, minutes = 30): boolean {
-  const r = deps.getDb().prepare(`SELECT * FROM medication_reminders WHERE id = ? AND user_id = ?`).get(reminderId, userId);
+export async function snoozeReminder(deps: WhatsAppDeps, reminderId: string, userId: string, minutes = 30): Promise<boolean> {
+  const r = (await deps.db.get(`SELECT * FROM medication_reminders WHERE id = ? AND user_id = ?`, reminderId, userId));
   if (!r) return false;
   const next = new Date(Date.now() + minutes * 60000).toISOString();
   const ts = deps.now();
-  deps
-    .getDb()
-    .prepare(`UPDATE medication_reminders SET next_fire_at = ?, snooze_count = snooze_count + 1, updated_at = ? WHERE id = ?`)
-    .run(next, ts, reminderId);
-  deps
-    .getDb()
-    .prepare(`INSERT INTO reminder_events (id, reminder_id, user_id, event_type, created_at) VALUES (?, ?, ?, 'snooze', ?)`)
-    .run(deps.uuid(), reminderId, userId, ts);
+  (await deps.db.run(`UPDATE medication_reminders SET next_fire_at = ?, snooze_count = snooze_count + 1, updated_at = ? WHERE id = ?`, next, ts, reminderId));
+  (await deps.db.run(`INSERT INTO reminder_events (id, reminder_id, user_id, event_type, created_at) VALUES (?, ?, ?, 'snooze', ?)`, deps.uuid(), reminderId, userId, ts));
   return true;
 }
 
-export function advanceReminderSchedule(deps: WhatsAppDeps, reminderId: string): void {
-  const r = deps.getDb().prepare(`SELECT * FROM medication_reminders WHERE id = ?`).get(reminderId) as Record<string, unknown> | undefined;
+export async function advanceReminderSchedule(deps: WhatsAppDeps, reminderId: string): Promise<void> {
+  const r = (await deps.db.get(`SELECT * FROM medication_reminders WHERE id = ?`, reminderId)) as Record<string, unknown> | undefined;
   if (!r) return;
   let times: string[] = [];
   try {
@@ -154,7 +138,7 @@ export function advanceReminderSchedule(deps: WhatsAppDeps, reminderId: string):
     times = ['08:00', '20:00'];
   }
   const next = computeNextFire(times, new Date());
-  deps.getDb().prepare(`UPDATE medication_reminders SET next_fire_at = ?, last_sent_at = ?, updated_at = ? WHERE id = ?`).run(next, deps.now(), deps.now(), reminderId);
+  (await deps.db.run(`UPDATE medication_reminders SET next_fire_at = ?, last_sent_at = ?, updated_at = ? WHERE id = ?`, next, deps.now(), deps.now(), reminderId));
 }
 
 export { computeNextFire };

@@ -4,6 +4,7 @@ const { initDatabase, getDb, resetDatabase, DB_PATH } = require('./init');
 const { findWasmPath, quarantineCorruptDb } = require('./driver-sqljs');
 const { getDefaultDataPath } = require('./resolveDbPath');
 const { releaseLock } = require('./fileLock');
+const { usePg, db } = require('./index');
 
 let ready = false;
 let initPromise = null;
@@ -87,6 +88,7 @@ function clearDbArtifacts({ aggressive = false } = {}) {
 }
 
 function backupCorruptDatabase(reason) {
+  if (usePg()) return false;
   if (!fs.existsSync(DB_PATH)) return false;
   if (!ready) {
     try {
@@ -121,6 +123,8 @@ function resetDbState() {
 }
 
 function probeDatabase() {
+  // PostgreSQL: the pool reconnects by itself; the watchdog below checks it with a query.
+  if (usePg()) return;
   getDb().prepare('SELECT 1 AS ok').get();
 }
 
@@ -174,7 +178,7 @@ async function ensureDbReady() {
         probeDatabase();
         ready = true;
         lastError = null;
-        console.log(`Database ready: ${DB_PATH}`);
+        console.log(usePg() ? 'Database ready: PostgreSQL' : `Database ready: ${DB_PATH}`);
         return;
       } catch (err) {
         lastErr = err;
@@ -252,6 +256,7 @@ async function startupDatabase(maxWaitMs = 30_000) {
 function getDbStatus() {
   return {
     ready,
+    engine: usePg() ? 'postgres' : 'sqlite',
     dbPath: DB_PATH,
     wasmPath: (() => {
       try {
@@ -283,9 +288,9 @@ function startDbMaintenance() {
   setInterval(() => {
     try {
       clearDbArtifacts();
-      if (ready) {
-        const db = getDb();
-        if (typeof db.flush === 'function') db.flush();
+      if (ready && !usePg()) {
+        const raw = getDb();
+        if (typeof raw.flush === 'function') raw.flush();
       }
     } catch (err) {
       console.warn('[db] maintenance:', err.message);
@@ -301,7 +306,8 @@ function startDbMaintenance() {
         probeFailures = 0;
         return;
       }
-      probeDatabase();
+      if (usePg()) await db.get('SELECT 1 AS ok');
+      else probeDatabase();
       probeFailures = 0;
     } catch (err) {
       probeFailures += 1;

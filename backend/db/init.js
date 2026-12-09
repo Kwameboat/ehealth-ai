@@ -4,10 +4,11 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { openDatabase } = require('./driver-sqljs');
 const { resolveDatabasePath } = require('./resolveDbPath');
+const { db, usePg } = require('./index');
 
 const DB_PATH = resolveDatabasePath();
 
-let db;
+let rawDb;
 
 function uuid() {
   return crypto.randomUUID();
@@ -18,16 +19,16 @@ function now() {
 }
 
 function getDb() {
-  if (!db) {
+  if (usePg()) throw new Error('getDb() is for the SQLite file only; use db from db/index.js');
+  if (!rawDb) {
     throw new Error('Database not initialized — wait for startup or check server logs');
   }
-  return db;
+  return rawDb;
 }
 
-function initSchema() {
-  const database = getDb();
+async function initSchema() {
 
-  database.exec(`
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -140,12 +141,12 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_whatsapp_logs_created ON whatsapp_logs(created_at);
   `);
 
-  migrateWhatsAppColumns(database);
-  migrateWhatsAppFeatureTables(database);
+  await migrateWhatsAppColumns();
+  await migrateWhatsAppFeatureTables();
 }
 
-function migrateWhatsAppFeatureTables(database) {
-  database.exec(`
+async function migrateWhatsAppFeatureTables() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS family_profiles (
       id TEXT PRIMARY KEY,
       owner_user_id TEXT NOT NULL,
@@ -235,14 +236,14 @@ function migrateWhatsAppFeatureTables(database) {
     CREATE INDEX IF NOT EXISTS idx_tracker_user ON health_tracker_logs(user_id);
   `);
 
-  migrateDoctorsAndConsultations(database);
-  migrateUserBroadcasts(database);
-  migrateHomeVisits(database);
+  await migrateDoctorsAndConsultations();
+  await migrateUserBroadcasts();
+  await migrateHomeVisits();
 }
 
 /** Home visits: patients book health personnel (nurse, doctor, lab tech…) to come to them. */
-function migrateHomeVisits(database) {
-  database.exec(`
+async function migrateHomeVisits() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS home_care_services (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -316,20 +317,19 @@ function migrateHomeVisits(database) {
   `);
   // App login for health professionals: links a provider to a users row.
   try {
-    database.exec(`ALTER TABLE home_care_providers ADD COLUMN user_id TEXT`);
+    await db.exec(`ALTER TABLE home_care_providers ADD COLUMN user_id TEXT`);
   } catch {
     /* column exists */
   }
-  database.exec(
+  await db.exec(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_providers_user ON home_care_providers(user_id) WHERE user_id IS NOT NULL`
   );
-  database.exec(`CREATE INDEX IF NOT EXISTS idx_home_visits_provider ON home_visits(provider_id)`);
+  await db.exec(`CREATE INDEX IF NOT EXISTS idx_home_visits_provider ON home_visits(provider_id)`);
 }
 
 /** Starter price list — admin edits it in Admin → Home Visits → Services. */
-function seedHomeCareServices() {
-  const database = getDb();
-  const count = database.prepare('SELECT COUNT(*) AS c FROM home_care_services').get().c;
+async function seedHomeCareServices() {
+  const count = (await db.get('SELECT COUNT(*) AS c FROM home_care_services')).c;
   if (count > 0) return;
   const ts = now();
   const services = [
@@ -342,17 +342,16 @@ function seedHomeCareServices() {
     ['Elderly care visit', 'Check-up, medication review and support for older adults.', 'elderly', 'account-heart', 15000, 90],
     ['Mother & baby check', 'Postnatal check for mother and newborn, breastfeeding and baby care support.', 'maternal', 'baby-face-outline', 15000, 60],
   ];
-  const stmt = database.prepare(
+  const sql =
     `INSERT INTO home_care_services (id, name, description, category, icon, base_fee_kobo, currency, duration_min, is_active, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'GHS', ?, 1, ?, ?, ?)`
-  );
-  services.forEach(([name, desc, cat, icon, fee, dur], i) => {
-    stmt.run(uuid(), name, desc, cat, icon, fee, dur, i, ts, ts);
-  });
+     VALUES (?, ?, ?, ?, ?, ?, 'GHS', ?, 1, ?, ?, ?)`;
+  for (const [i, [name, desc, cat, icon, fee, dur]] of services.entries()) {
+    await db.run(sql, uuid(), name, desc, cat, icon, fee, dur, i, ts, ts);
+  }
 }
 
-function migrateDoctorsAndConsultations(database) {
-  database.exec(`
+async function migrateDoctorsAndConsultations() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS doctors (
       id TEXT PRIMARY KEY,
       full_name TEXT NOT NULL,
@@ -410,8 +409,8 @@ function migrateDoctorsAndConsultations(database) {
   `);
 }
 
-function migrateUserBroadcasts(database) {
-  database.exec(`
+async function migrateUserBroadcasts() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS health_broadcasts (
       id TEXT PRIMARY KEY,
       title TEXT,
@@ -435,21 +434,21 @@ function migrateUserBroadcasts(database) {
   `);
 }
 
-function migrateWhatsAppColumns(database) {
+async function migrateWhatsAppColumns() {
   try {
-    database.exec(`ALTER TABLE users ADD COLUMN phone TEXT`);
+    await db.exec(`ALTER TABLE users ADD COLUMN phone TEXT`);
   } catch {
     /* column exists */
   }
   for (const col of ['signup_device', 'last_device']) {
     try {
-      database.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`);
+      await db.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`);
     } catch {
       /* column exists */
     }
   }
   try {
-    database.exec(
+    await db.exec(
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL AND phone != ''`
     );
   } catch {
@@ -457,8 +456,7 @@ function migrateWhatsAppColumns(database) {
   }
 }
 
-function seedPointRules() {
-  const database = getDb();
+async function seedPointRules() {
   const defaults = [
     ['chat_text', 'Health Chat (text)', 2, 'Text-only health chat message'],
     ['chat_image', 'Health Chat (photo)', 8, 'Chat with image analysis'],
@@ -483,37 +481,35 @@ function seedPointRules() {
     ['video_consultation', 'Video consultation booking', 15, 'Book video call with doctor'],
   ];
 
-  const insert = database.prepare(`
-    INSERT OR IGNORE INTO point_rules (id, feature_key, feature_name, points_cost, description, is_active, updated_at)
-    VALUES (?, ?, ?, ?, ?, 1, ?)
-  `);
+  const insert = `
+    INSERT INTO point_rules (id, feature_key, feature_name, points_cost, description, is_active, updated_at)
+    VALUES (?, ?, ?, ?, ?, 1, ?) ON CONFLICT DO NOTHING
+  `;
 
   const ts = now();
   for (const [key, name, cost, desc] of defaults) {
-    insert.run(uuid(), key, name, cost, desc, ts);
+    await db.run(insert, uuid(), key, name, cost, desc, ts);
   }
 }
 
-function seedSettings() {
-  const database = getDb();
-  const upsert = database.prepare(`
+async function seedSettings() {
+  const upsert = `
     INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(key) DO NOTHING
-  `);
+  `;
   const ts = now();
-  upsert.run('points_enabled', 'true', ts);
-  upsert.run('signup_bonus_points', '100', ts);
-  upsert.run('app_name', 'eHealth AI', ts);
-  upsert.run('app_tagline', 'AI Health Assistance — Not a Doctor', ts);
-  upsert.run('payment_currency', 'GHS', ts);
+  await db.run(upsert, 'points_enabled', 'true', ts);
+  await db.run(upsert, 'signup_bonus_points', '100', ts);
+  await db.run(upsert, 'app_name', 'eHealth AI', ts);
+  await db.run(upsert, 'app_tagline', 'AI Health Assistance — Not a Doctor', ts);
+  await db.run(upsert, 'payment_currency', 'GHS', ts);
 }
 
-function seedWhatsAppSettings() {
-  const database = getDb();
-  const upsert = database.prepare(`
+async function seedWhatsAppSettings() {
+  const upsert = `
     INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(key) DO NOTHING
-  `);
+  `;
   const ts = now();
   const defaults = [
     ['whatsapp_evolution_base_url', process.env.EVOLUTION_API_URL || ''],
@@ -531,18 +527,17 @@ function seedWhatsAppSettings() {
     ['whatsapp_enabled', 'false'],
   ];
   for (const [key, value] of defaults) {
-    upsert.run(key, value, ts);
+    await db.run(upsert, key, value, ts);
   }
 }
 
-function syncEnvSecrets() {
+async function syncEnvSecrets() {
   const { syncEnvToDatabase } = require('../services/settings');
-  syncEnvToDatabase();
+  await syncEnvToDatabase();
 }
 
-function seedPointPackages() {
-  const database = getDb();
-  const count = database.prepare('SELECT COUNT(*) AS c FROM point_packages').get().c;
+async function seedPointPackages() {
+  const count = (await db.get('SELECT COUNT(*) AS c FROM point_packages')).c;
   if (count > 0) return;
 
   const packages = [
@@ -551,18 +546,18 @@ function seedPointPackages() {
     ['Pro', 900, 15000, 'GHS', '900 points — GHC 150', 3],
   ];
 
-  const insert = database.prepare(`
+  const insert = `
     INSERT INTO point_packages (id, name, points, amount_kobo, currency, description, is_active, sort_order, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-  `);
+  `;
   const ts = now();
   for (const [name, points, kobo, currency, desc, order] of packages) {
-    insert.run(uuid(), name, points, kobo, currency, desc, order, ts, ts);
+    await db.run(insert, uuid(), name, points, kobo, currency, desc, order, ts, ts);
   }
 }
 
 /** Admin team: roles, module permissions, status, forced password change. */
-function migrateAdminColumns(database) {
+async function migrateAdminColumns() {
   const cols = [
     ['full_name', 'TEXT'],
     ['email', 'TEXT'],
@@ -577,43 +572,36 @@ function migrateAdminColumns(database) {
   ];
   for (const [name, type] of cols) {
     try {
-      database.exec(`ALTER TABLE admins ADD COLUMN ${name} ${type}`);
+      await db.exec(`ALTER TABLE admins ADD COLUMN ${name} ${type}`);
     } catch {
       /* column exists */
     }
   }
 }
 
-function seedAdmin() {
-  const database = getDb();
-  const count = database.prepare('SELECT COUNT(*) AS c FROM admins').get().c;
+async function seedAdmin() {
+  const count = (await db.get('SELECT COUNT(*) AS c FROM admins')).c;
   if (count > 0) return;
 
   const username = process.env.ADMIN_USERNAME || 'admin';
   const password = process.env.ADMIN_PASSWORD || 'admin123';
   const hash = bcrypt.hashSync(password, 10);
 
-  database.prepare(`
+  await db.run(`
     INSERT INTO admins (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)
-  `).run(uuid(), username, hash, now());
+  `, uuid(), username, hash, now());
 
   console.log(`Admin seeded: username="${username}" (change ADMIN_PASSWORD in production)`);
 }
 
-function seedSampleDoctors() {
-  const database = getDb();
-  const count = database.prepare('SELECT COUNT(*) AS c FROM doctors').get().c;
+async function seedSampleDoctors() {
+  const count = (await db.get('SELECT COUNT(*) AS c FROM doctors')).c;
   if (count > 0) return;
   const ts = now();
   const doctorId = uuid();
-  database
-    .prepare(
-      `INSERT INTO doctors (id, full_name, specialty, bio, hospital_affiliation, video_room_slug,
+  await db.run(`INSERT INTO doctors (id, full_name, specialty, bio, hospital_affiliation, video_room_slug,
        consultation_fee_kobo, points_cost, slot_duration_min, is_active, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
-    )
-    .run(
-      doctorId,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`, doctorId,
       'Dr. Yaw Mensah',
       'General Practice',
       'Telehealth consultations for general health, follow-ups, and chronic disease management.',
@@ -623,35 +611,26 @@ function seedSampleDoctors() {
       15,
       30,
       ts,
-      ts
-    );
+      ts);
   const days = [1, 2, 3, 4, 5];
   for (const d of days) {
-    database
-      .prepare(
-        `INSERT INTO doctor_availability (id, doctor_id, day_of_week, start_time, end_time, is_active)
-         VALUES (?, ?, ?, '09:00', '17:00', 1)`
-      )
-      .run(uuid(), doctorId, d);
+    await db.run(`INSERT INTO doctor_availability (id, doctor_id, day_of_week, start_time, end_time, is_active)
+         VALUES (?, ?, ?, '09:00', '17:00', 1)`, uuid(), doctorId, d);
   }
 }
 
-function migratePackagesToGhs() {
-  const database = getDb();
-  const row = database.prepare('SELECT id, currency, amount_kobo FROM point_packages WHERE points = 100 ORDER BY sort_order LIMIT 1').get();
+async function migratePackagesToGhs() {
+  const row = await db.get('SELECT id, currency, amount_kobo FROM point_packages WHERE points = 100 ORDER BY sort_order LIMIT 1');
   if (row && row.currency === 'NGN' && row.amount_kobo >= 50000) {
-    database
-      .prepare(
-        `UPDATE point_packages SET amount_kobo = 2000, currency = 'GHS', description = '100 points — GHC 20', updated_at = ? WHERE id = ?`
-      )
-      .run(now(), row.id);
+    await db.run(`UPDATE point_packages SET amount_kobo = 2000, currency = 'GHS', description = '100 points — GHC 20', updated_at = ? WHERE id = ?`, now(), row.id);
   }
 }
 
 let initInFlight = null;
 
 function resetDatabase() {
-  db = null;
+  rawDb = null;
+  dbReady = false;
   initInFlight = null;
 }
 
@@ -689,36 +668,53 @@ function installPendingRestore() {
   }
 }
 
+let dbReady = false;
+
 async function initDatabase() {
-  if (db) return;
+  if (dbReady) return;
   if (initInFlight) return initInFlight;
 
   initInFlight = (async () => {
-    installPendingRestore();
-    db = await openDatabase(DB_PATH);
-    if (typeof db.setDeferPersist === 'function') db.setDeferPersist(true);
-    initSchema();
-    seedPointRules();
-    seedPointPackages();
-    seedSettings();
-    seedWhatsAppSettings();
-    migrateAdminColumns(db);
-    require('../services/adminActivity').ensureActivityTable(db);
-    require('../services/privacy').ensurePrivacyTables(db);
-    require('../services/notifications').ensureNotificationTables(db);
-    seedAdmin();
-    const { ensureAdminUser } = require('../services/adminUser');
-    ensureAdminUser();
-    syncEnvSecrets();
-    const { migrateLegacyGeminiModel } = require('../services/settings');
-    migrateLegacyGeminiModel();
-    migratePackagesToGhs();
-    seedSampleDoctors();
-    seedHomeCareServices();
-    if (typeof db.setDeferPersist === 'function') {
-      db.setDeferPersist(false);
-      db.flush();
+    const pg = usePg();
+    if (pg) {
+      // PostgreSQL: one quick round trip proves the connection before anything else.
+      await db.get('SELECT 1 AS ok');
+    } else {
+      installPendingRestore();
+      rawDb = await openDatabase(DB_PATH);
+      if (typeof rawDb.setDeferPersist === 'function') rawDb.setDeferPersist(true);
     }
+    await initSchema();
+    await migrateAdminColumns();
+    await require('../services/adminActivity').ensureActivityTable();
+    await require('../services/privacy').ensurePrivacyTables();
+    await require('../services/notifications').ensureNotificationTables();
+    await ensurePasswordResetTable();
+    if (pg) {
+      // First start on PostgreSQL: bring over everything from the old database file, or
+      // install a backup waiting to be restored. Before the defaults below are added.
+      await require('./pgImport').importOnStartup(DB_PATH, pendingRestorePath());
+    }
+    await seedPointRules();
+    await seedPointPackages();
+    await seedSettings();
+    await seedWhatsAppSettings();
+    await require('../services/settings').loadSettings();
+    await seedAdmin();
+    const { ensureAdminUser } = require('../services/adminUser');
+    await ensureAdminUser();
+    await syncEnvSecrets();
+    const { migrateLegacyGeminiModel } = require('../services/settings');
+    await migrateLegacyGeminiModel();
+    await migratePackagesToGhs();
+    await seedSampleDoctors();
+    await seedHomeCareServices();
+    await require('../services/settings').loadSettings();
+    if (!pg && typeof rawDb.setDeferPersist === 'function') {
+      rawDb.setDeferPersist(false);
+      await rawDb.flush();
+    }
+    dbReady = true;
   })();
 
   try {
@@ -728,13 +724,33 @@ async function initDatabase() {
   }
 }
 
+/** Password reset codes (hashed), see routes/passwordReset.js. */
+async function ensurePasswordResetTable() {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+  await db.exec(`CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at)`);
+  await db.exec(`ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0`).catch(() => {});
+}
+
 function flushDb() {
+  if (usePg()) return; // PostgreSQL saves each change itself
   try {
-    const database = getDb();
-    if (typeof database.flush === 'function') database.flush();
+    const raw = getDb();
+    if (typeof raw.flush === 'function') raw.flush();
   } catch {
     /* ignore */
   }
 }
 
-module.exports = { getDb, initDatabase, resetDatabase, flushDb, uuid, now, DB_PATH, pendingRestorePath };
+module.exports = { getDb, isDbReady: () => dbReady, initDatabase, resetDatabase, flushDb, uuid, now, DB_PATH, pendingRestorePath };

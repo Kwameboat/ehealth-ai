@@ -13,11 +13,11 @@ function fail(res, e) {
   res.status(e.status || 500).json({ error: { message: e.message || 'Request failed' } });
 }
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     res.setHeader('Cache-Control', 'no-store');
-    res.json(notifications.listForUser(req.userId, { limit }));
+    res.json(await notifications.listForUser(req.userId, { limit }));
   } catch (e) {
     fail(res, e);
   }
@@ -32,37 +32,37 @@ router.get('/config', (req, res) => {
   }
 });
 
-router.post('/devices', (req, res) => {
+router.post('/devices', async (req, res) => {
   try {
     const { kind, token, label } = req.body || {};
-    notifications.registerDevice(req.userId, { kind, token, label });
+    await notifications.registerDevice(req.userId, { kind, token, label });
     res.status(201).json({ ok: true });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.delete('/devices', (req, res) => {
+router.delete('/devices', async (req, res) => {
   try {
-    notifications.removeDevice(req.userId, (req.body || {}).token);
+    await notifications.removeDevice(req.userId, (req.body || {}).token);
     res.json({ ok: true });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.post('/read-all', (req, res) => {
+router.post('/read-all', async (req, res) => {
   try {
-    notifications.markAllRead(req.userId);
+    await notifications.markAllRead(req.userId);
     res.json({ ok: true });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.post('/:id/read', (req, res) => {
+router.post('/:id/read', async (req, res) => {
   try {
-    notifications.markRead(req.userId, req.params.id);
+    await notifications.markRead(req.userId, req.params.id);
     res.json({ ok: true });
   } catch (e) {
     fail(res, e);
@@ -70,9 +70,9 @@ router.post('/:id/read', (req, res) => {
 });
 
 /** Opened: stops the ringing on every device of this person. */
-router.post('/:id/ack', (req, res) => {
+router.post('/:id/ack', async (req, res) => {
   try {
-    res.json({ ok: true, notification: notifications.acknowledge(req.userId, req.params.id) });
+    res.json({ ok: true, notification: await notifications.acknowledge(req.userId, req.params.id) });
   } catch (e) {
     fail(res, e);
   }

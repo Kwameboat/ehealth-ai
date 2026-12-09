@@ -1,7 +1,8 @@
 const express = require('express');
+const { db } = require('../db');
 const bcrypt = require('bcryptjs');
-const { getDb, now, flushDb } = require('../db/init');
-const { requireUserAuth } = require('../middleware/userAuth');
+const { now, flushDb } = require('../db/init');
+const { requireUserAuth, forgetUserAuth, signUserToken } = require('../middleware/userAuth');
 const { ensureRouteDatabase } = require('../middleware/requestDb');
 const { getAllRules } = require('../services/points');
 const { isPointsEnabled } = require('../services/settings');
@@ -10,7 +11,7 @@ const privacy = require('../services/privacy');
 const router = express.Router();
 router.use((req, res, next) => ensureRouteDatabase(req, res, next, 15_000));
 
-function sanitizeUser(row) {
+async function sanitizeUser(row) {
   return {
     id: row.id,
     email: row.email,
@@ -21,12 +22,12 @@ function sanitizeUser(row) {
     createdAt: row.created_at,
     consentRequired: privacy.needsConsent(row),
     consentAcceptedBefore: Boolean(row.consent_version),
-    ...require('../services/homeVisits').roleInfoForUser(row.id),
+    ...await require('../services/homeVisits').roleInfoForUser(row.id),
   };
 }
 
-router.get('/me', requireUserAuth, (req, res) => {
-  const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
+router.get('/me', requireUserAuth, async (req, res) => {
+  const user = await db.get('SELECT * FROM users WHERE id = ?', req.userId);
   if (!user) return res.status(404).json({ error: { message: 'User not found' } });
   res.json({
     user: {
@@ -38,14 +39,14 @@ router.get('/me', requireUserAuth, (req, res) => {
       isActive: !!user.is_active,
       consentRequired: privacy.needsConsent(user),
       consentAcceptedBefore: Boolean(user.consent_version),
-      ...require('../services/homeVisits').roleInfoForUser(user.id),
+      ...await require('../services/homeVisits').roleInfoForUser(user.id),
     },
     pointsEnabled: isPointsEnabled(),
   });
 });
 
-router.get('/points/rules', requireUserAuth, (req, res) => {
-  const rules = getAllRules()
+router.get('/points/rules', requireUserAuth, async (req, res) => {
+  const rules = (await getAllRules())
     .filter((r) => r.is_active)
     .map((r) => ({
       featureKey: r.feature_key,
@@ -56,11 +57,10 @@ router.get('/points/rules', requireUserAuth, (req, res) => {
   res.json({ rules, pointsEnabled: isPointsEnabled() });
 });
 
-router.patch('/me', requireUserAuth, (req, res) => {
+router.patch('/me', requireUserAuth, async (req, res) => {
   try {
     const { fullName, email, phone, password, currentPassword } = req.body || {};
-    const db = getDb();
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
+    const user = await db.get('SELECT * FROM users WHERE id = ?', req.userId);
     if (!user) return res.status(404).json({ error: { message: 'User not found' } });
 
     const updates = [];
@@ -76,7 +76,7 @@ router.patch('/me', requireUserAuth, (req, res) => {
       if (!normalized || !normalized.includes('@')) {
         return res.status(400).json({ error: { message: 'Valid email is required' } });
       }
-      const taken = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(normalized, req.userId);
+      const taken = await db.get('SELECT id FROM users WHERE email = ? AND id != ?', normalized, req.userId);
       if (taken) return res.status(409).json({ error: { message: 'Email is already in use' } });
       updates.push('email = ?');
       params.push(normalized);
@@ -88,7 +88,7 @@ router.patch('/me', requireUserAuth, (req, res) => {
         return res.status(400).json({ error: { message: 'Enter a valid phone number, e.g. 024 123 4567' } });
       }
       if (digits) {
-        const taken = db.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(digits, req.userId);
+        const taken = await db.get('SELECT id FROM users WHERE phone = ? AND id != ?', digits, req.userId);
         if (taken) return res.status(409).json({ error: { message: 'Phone number is already linked' } });
       }
       updates.push('phone = ?');
@@ -96,33 +96,37 @@ router.patch('/me', requireUserAuth, (req, res) => {
     }
 
     if (password) {
-      if (!currentPassword || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+      if (!currentPassword || !(await bcrypt.compare(currentPassword, user.password_hash))) {
         return res.status(401).json({ error: { message: 'Current password is incorrect' } });
       }
       if (password.length < 6) {
         return res.status(400).json({ error: { message: 'New password must be at least 6 characters' } });
       }
       updates.push('password_hash = ?');
-      params.push(bcrypt.hashSync(password, 10));
+      params.push(await bcrypt.hash(password, 10));
+      // Signs the account out on every other phone; this one gets a fresh token below.
+      updates.push('token_version = COALESCE(token_version, 0) + 1');
     }
 
     if (!updates.length) return res.status(400).json({ error: { message: 'No changes provided' } });
 
     updates.push('updated_at = ?');
     params.push(now(), req.userId);
-    db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    await db.run(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, ...params);
 
-    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
-    res.json({ user: sanitizeUser(updated) });
+    const updated = await db.get('SELECT * FROM users WHERE id = ?', req.userId);
+    if (password) {
+      forgetUserAuth(req.userId);
+      return res.json({ user: await sanitizeUser(updated), token: signUserToken(updated) });
+    }
+    res.json({ user: await sanitizeUser(updated) });
   } catch (e) {
     res.status(500).json({ error: { message: e.message } });
   }
 });
 
-router.get('/family-profiles', requireUserAuth, (req, res) => {
-  const rows = getDb()
-    .prepare(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`)
-    .all(req.userId);
+router.get('/family-profiles', requireUserAuth, async (req, res) => {
+  const rows = await db.all(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`, req.userId);
   res.json({
     profiles: rows.map((r) => ({
       id: r.id,
@@ -136,7 +140,7 @@ router.get('/family-profiles', requireUserAuth, (req, res) => {
   });
 });
 
-router.post('/family-profiles', requireUserAuth, (req, res) => {
+router.post('/family-profiles', requireUserAuth, async (req, res) => {
   const { displayName, relationship, phone, conditions, notes } = req.body || {};
   if (!displayName || !String(displayName).trim()) {
     return res.status(400).json({ error: { message: 'displayName required' } });
@@ -144,21 +148,15 @@ router.post('/family-profiles', requireUserAuth, (req, res) => {
   const id = require('crypto').randomUUID();
   const ts = now();
   const digits = phone ? String(phone).replace(/\D/g, '') : null;
-  getDb()
-    .prepare(
-      `INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, phone, conditions, notes, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-    )
-    .run(id, req.userId, String(displayName).trim(), relationship || null, digits, conditions || null, notes || null, ts, ts);
+  await db.run(`INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, phone, conditions, notes, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`, id, req.userId, String(displayName).trim(), relationship || null, digits, conditions || null, notes || null, ts, ts);
   res.status(201).json({
     profile: { id, displayName: String(displayName).trim(), relationship, phone: digits, conditions, notes },
   });
 });
 
-router.patch('/family-profiles/:id', requireUserAuth, (req, res) => {
-  const row = getDb()
-    .prepare(`SELECT * FROM family_profiles WHERE id = ? AND owner_user_id = ?`)
-    .get(req.params.id, req.userId);
+router.patch('/family-profiles/:id', requireUserAuth, async (req, res) => {
+  const row = await db.get(`SELECT * FROM family_profiles WHERE id = ? AND owner_user_id = ?`, req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: { message: 'Profile not found' } });
 
   const { displayName, relationship, phone, conditions, notes, isActive } = req.body || {};
@@ -191,8 +189,8 @@ router.patch('/family-profiles/:id', requireUserAuth, (req, res) => {
   if (!fields.length) return res.status(400).json({ error: { message: 'No changes' } });
   fields.push('updated_at = ?');
   params.push(now(), req.params.id);
-  getDb().prepare(`UPDATE family_profiles SET ${fields.join(', ')} WHERE id = ?`).run(...params);
-  const updated = getDb().prepare(`SELECT * FROM family_profiles WHERE id = ?`).get(req.params.id);
+  await db.run(`UPDATE family_profiles SET ${fields.join(', ')} WHERE id = ?`, ...params);
+  const updated = await db.get(`SELECT * FROM family_profiles WHERE id = ?`, req.params.id);
   res.json({
     profile: {
       id: updated.id,
@@ -206,12 +204,10 @@ router.patch('/family-profiles/:id', requireUserAuth, (req, res) => {
   });
 });
 
-router.delete('/family-profiles/:id', requireUserAuth, (req, res) => {
-  const row = getDb()
-    .prepare(`SELECT id FROM family_profiles WHERE id = ? AND owner_user_id = ?`)
-    .get(req.params.id, req.userId);
+router.delete('/family-profiles/:id', requireUserAuth, async (req, res) => {
+  const row = await db.get(`SELECT id FROM family_profiles WHERE id = ? AND owner_user_id = ?`, req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: { message: 'Profile not found' } });
-  getDb().prepare(`UPDATE family_profiles SET is_active = 0, updated_at = ? WHERE id = ?`).run(now(), req.params.id);
+  await db.run(`UPDATE family_profiles SET is_active = 0, updated_at = ? WHERE id = ?`, now(), req.params.id);
   res.json({ success: true });
 });
 
@@ -222,14 +218,14 @@ router.get('/privacy/notice', (req, res) => {
   res.json(privacy.noticeContent());
 });
 
-router.get('/privacy', requireUserAuth, (req, res) => {
-  res.json({ ...privacy.noticeContent(), consent: privacy.consentStatus(req.userId) });
+router.get('/privacy', requireUserAuth, async (req, res) => {
+  res.json({ ...privacy.noticeContent(), consent: await privacy.consentStatus(req.userId) });
 });
 
-router.put('/privacy/consent', requireUserAuth, (req, res) => {
+router.put('/privacy/consent', requireUserAuth, async (req, res) => {
   try {
     const { accepted, optional } = req.body || {};
-    const consent = privacy.recordConsent(req.userId, { accepted, optional }, req, req.body?.source === 'settings' ? 'settings' : 'app');
+    const consent = await privacy.recordConsent(req.userId, { accepted, optional }, req, req.body?.source === 'settings' ? 'settings' : 'app');
     flushDb();
     res.json({ consent });
   } catch (e) {
@@ -238,9 +234,9 @@ router.put('/privacy/consent', requireUserAuth, (req, res) => {
 });
 
 /** "Download my data": everything stored about the patient, as JSON. */
-router.get('/privacy/export', requireUserAuth, (req, res) => {
+router.get('/privacy/export', requireUserAuth, async (req, res) => {
   try {
-    const data = privacy.exportUserData(req.userId, 'patient');
+    const data = await privacy.exportUserData(req.userId, 'patient');
     if (!data) return res.status(404).json({ error: { message: 'User not found' } });
     res.setHeader('Content-Disposition', `attachment; filename="ehealth-my-data-${new Date().toISOString().slice(0, 10)}.json"`);
     res.json(data);
@@ -249,18 +245,18 @@ router.get('/privacy/export', requireUserAuth, (req, res) => {
   }
 });
 
-router.delete('/me', requireUserAuth, (req, res) => {
+router.delete('/me', requireUserAuth, async (req, res) => {
   try {
     const { password } = req.body || {};
-    const db = getDb();
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
+    const user = await db.get('SELECT * FROM users WHERE id = ?', req.userId);
     if (!user) return res.status(404).json({ error: { message: 'User not found' } });
 
-    if (!password || !bcrypt.compareSync(password, user.password_hash)) {
+    if (!password || !(await bcrypt.compare(password, user.password_hash))) {
       return res.status(401).json({ error: { message: 'Enter your current password to delete your account.' } });
     }
 
-    privacy.deleteUserData(req.userId, 'patient');
+    await privacy.deleteUserData(req.userId, 'patient');
+    forgetUserAuth(req.userId);
     flushDb();
     res.json({
       ok: true,
@@ -272,14 +268,10 @@ router.delete('/me', requireUserAuth, (req, res) => {
   }
 });
 
-router.get('/points/transactions', requireUserAuth, (req, res) => {
+router.get('/points/transactions', requireUserAuth, async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
-  const rows = getDb()
-    .prepare(
-      `SELECT id, amount, balance_after, type, feature_key, note, created_at
-       FROM point_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`
-    )
-    .all(req.userId, limit);
+  const rows = await db.all(`SELECT id, amount, balance_after, type, feature_key, note, created_at
+       FROM point_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`, req.userId, limit);
   res.json({
     transactions: rows.map((t) => ({
       id: t.id,

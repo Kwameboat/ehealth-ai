@@ -5,11 +5,8 @@ exports.createFamilyProfile = createFamilyProfile;
 exports.formatFamilyList = formatFamilyList;
 exports.parseFamilyAddCommand = parseFamilyAddCommand;
 exports.getUpcomingFamilyReminders = getUpcomingFamilyReminders;
-function listFamilyProfiles(deps, ownerUserId) {
-    const rows = deps
-        .getDb()
-        .prepare(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`)
-        .all(ownerUserId);
+async function listFamilyProfiles(deps, ownerUserId) {
+    const rows = (await deps.db.all(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`, ownerUserId));
     return rows.map((r) => ({
         id: String(r.id),
         displayName: String(r.display_name),
@@ -18,14 +15,11 @@ function listFamilyProfiles(deps, ownerUserId) {
         conditions: r.conditions ? String(r.conditions) : null,
     }));
 }
-function createFamilyProfile(deps, ownerUserId, displayName, relationship) {
+async function createFamilyProfile(deps, ownerUserId, displayName, relationship) {
     const id = deps.uuid();
     const ts = deps.now();
-    deps
-        .getDb()
-        .prepare(`INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`)
-        .run(id, ownerUserId, displayName.trim(), relationship?.trim() || null, ts, ts);
+    (await deps.db.run(`INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`, id, ownerUserId, displayName.trim(), relationship?.trim() || null, ts, ts));
     return id;
 }
 function formatFamilyList(profiles) {
@@ -45,16 +39,13 @@ function parseFamilyAddCommand(text) {
     }
     return { name: m[1].trim() };
 }
-function getUpcomingFamilyReminders(deps, ownerUserId) {
-    const profiles = listFamilyProfiles(deps, ownerUserId);
+async function getUpcomingFamilyReminders(deps, ownerUserId) {
+    const profiles = (await listFamilyProfiles(deps, ownerUserId));
     const messages = [];
     for (const p of profiles) {
-        const reminders = deps
-            .getDb()
-            .prepare(`SELECT medication_name, next_fire_at FROM medication_reminders
+        const reminders = (await deps.db.all(`SELECT medication_name, next_fire_at FROM medication_reminders
          WHERE profile_id = ? AND is_active = 1 AND next_fire_at IS NOT NULL
-         ORDER BY next_fire_at LIMIT 1`)
-            .all(p.id);
+         ORDER BY next_fire_at LIMIT 1`, p.id));
         if (reminders.length) {
             const r = reminders[0];
             const when = new Date(r.next_fire_at);

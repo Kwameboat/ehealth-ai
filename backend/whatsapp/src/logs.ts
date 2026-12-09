@@ -13,21 +13,15 @@ export interface LogEntry {
   createdAt: string;
 }
 
-export function insertWhatsAppLog(
+export async function insertWhatsAppLog(
   deps: WhatsAppDeps,
   row: Omit<LogEntry, 'id' | 'createdAt'> & { id?: string; createdAt?: string }
-): void {
+): Promise<void> {
   const id = row.id || deps.uuid();
   const createdAt = row.createdAt || deps.now();
-  deps
-    .getDb()
-    .prepare(
-      `INSERT INTO whatsapp_logs
+  (await deps.db.run(`INSERT INTO whatsapp_logs
        (id, user_id, phone, message_type, feature_key, points_charged, status, payload_preview, response_preview, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      id,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id,
       row.userId,
       row.phone,
       row.messageType,
@@ -36,22 +30,16 @@ export function insertWhatsAppLog(
       row.status,
       row.payloadPreview,
       row.responsePreview,
-      createdAt
-    );
+      createdAt));
 }
 
-export function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): LogEntry[] {
+export async function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): Promise<LogEntry[]> {
   const cap = Math.min(Math.max(limit, 1), 500);
-  const rows = deps
-    .getDb()
-    .prepare(
-      `SELECT l.*, u.email, u.full_name
+  const rows = (await deps.db.all(`SELECT l.*, u.email, u.full_name
        FROM whatsapp_logs l
        LEFT JOIN users u ON u.id = l.user_id
        ORDER BY l.created_at DESC
-       LIMIT ?`
-    )
-    .all(cap) as Array<Record<string, unknown>>;
+       LIMIT ?`, cap)) as Array<Record<string, unknown>>;
 
   return rows.map((r) => ({
     id: String(r.id),
@@ -69,9 +57,9 @@ export function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): LogEntry[] {
   })) as LogEntry[];
 }
 
-export function findUserByPhone(deps: WhatsAppDeps, phone: string) {
+export async function findUserByPhone(deps: WhatsAppDeps, phone: string) {
   const normalized = phone.replace(/\D/g, '');
-  const users = deps.getDb().prepare(`SELECT * FROM users WHERE phone IS NOT NULL AND phone != ''`).all() as Array<{
+  const users = (await deps.db.all(`SELECT * FROM users WHERE phone IS NOT NULL AND phone != ''`)) as Array<{
     id: string;
     phone: string;
     points_balance: number;
@@ -89,11 +77,8 @@ export function findUserByPhone(deps: WhatsAppDeps, phone: string) {
   return null;
 }
 
-export function listRegisteredPhones(deps: WhatsAppDeps): string[] {
-  const rows = deps
-    .getDb()
-    .prepare(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)
-    .all() as Array<{ phone: string }>;
+export async function listRegisteredPhones(deps: WhatsAppDeps): Promise<string[]> {
+  const rows = (await deps.db.all(`SELECT phone FROM users WHERE phone IS NOT NULL AND phone != '' AND is_active = 1`)) as Array<{ phone: string }>;
   return rows.map((r) => String(r.phone).replace(/\D/g, '')).filter(Boolean);
 }
 

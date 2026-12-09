@@ -8,6 +8,7 @@ import {
   isBackendConfigured,
   loginUser,
   registerUser,
+  resetPasswordWithCode,
   updateMe,
 } from '../services/authApi';
 import { clearSession, getStoredToken, getStoredUser, saveSession } from '../services/authStorage';
@@ -111,6 +112,14 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
+  /** Forgot password: the code from SMS (or from support) and a new password; signs in. */
+  const resetPassword = async (identifier, code, newPassword) => {
+    const data = await resetPasswordWithCode({ identifier, code, newPassword });
+    await applySession(data.token, data.user);
+    setPointsEnabled(true);
+    return data.user;
+  };
+
   const logout = async () => {
     // Stop this person's alerts on this device (don't wait long if offline).
     await Promise.race([
@@ -137,8 +146,11 @@ export function AuthProvider({ children }) {
 
   const updateProfile = async (fields) => {
     const data = await updateMe(fields);
+    // A password change signs out other phones and sends this one a fresh token.
+    const nextToken = data.token || token;
+    if (data.token) setToken(data.token);
     setUser(data.user);
-    if (token) await saveSession(token, data.user);
+    if (nextToken) await saveSession(nextToken, data.user);
     return data.user;
   };
 
@@ -174,6 +186,7 @@ export function AuthProvider({ children }) {
       pointsEnabled,
       login,
       register,
+      resetPassword,
       logout,
       refreshUser,
       updateProfile,

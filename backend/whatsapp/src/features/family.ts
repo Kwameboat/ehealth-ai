@@ -8,11 +8,8 @@ export interface FamilyProfile {
   conditions: string | null;
 }
 
-export function listFamilyProfiles(deps: WhatsAppDeps, ownerUserId: string): FamilyProfile[] {
-  const rows = deps
-    .getDb()
-    .prepare(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`)
-    .all(ownerUserId) as Array<Record<string, unknown>>;
+export async function listFamilyProfiles(deps: WhatsAppDeps, ownerUserId: string): Promise<FamilyProfile[]> {
+  const rows = (await deps.db.all(`SELECT * FROM family_profiles WHERE owner_user_id = ? AND is_active = 1 ORDER BY display_name`, ownerUserId)) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     id: String(r.id),
     displayName: String(r.display_name),
@@ -22,21 +19,16 @@ export function listFamilyProfiles(deps: WhatsAppDeps, ownerUserId: string): Fam
   }));
 }
 
-export function createFamilyProfile(
+export async function createFamilyProfile(
   deps: WhatsAppDeps,
   ownerUserId: string,
   displayName: string,
   relationship?: string
-): string {
+): Promise<string> {
   const id = deps.uuid();
   const ts = deps.now();
-  deps
-    .getDb()
-    .prepare(
-      `INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`
-    )
-    .run(id, ownerUserId, displayName.trim(), relationship?.trim() || null, ts, ts);
+  (await deps.db.run(`INSERT INTO family_profiles (id, owner_user_id, display_name, relationship, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`, id, ownerUserId, displayName.trim(), relationship?.trim() || null, ts, ts));
   return id;
 }
 
@@ -58,18 +50,13 @@ export function parseFamilyAddCommand(text: string): { name: string; relationshi
   return { name: m[1].trim() };
 }
 
-export function getUpcomingFamilyReminders(deps: WhatsAppDeps, ownerUserId: string): string[] {
-  const profiles = listFamilyProfiles(deps, ownerUserId);
+export async function getUpcomingFamilyReminders(deps: WhatsAppDeps, ownerUserId: string): Promise<string[]> {
+  const profiles = (await listFamilyProfiles(deps, ownerUserId));
   const messages: string[] = [];
   for (const p of profiles) {
-    const reminders = deps
-      .getDb()
-      .prepare(
-        `SELECT medication_name, next_fire_at FROM medication_reminders
+    const reminders = (await deps.db.all(`SELECT medication_name, next_fire_at FROM medication_reminders
          WHERE profile_id = ? AND is_active = 1 AND next_fire_at IS NOT NULL
-         ORDER BY next_fire_at LIMIT 1`
-      )
-      .all(p.id) as Array<{ medication_name: string; next_fire_at: string }>;
+         ORDER BY next_fire_at LIMIT 1`, p.id)) as Array<{ medication_name: string; next_fire_at: string }>;
     if (reminders.length) {
       const r = reminders[0];
       const when = new Date(r.next_fire_at);

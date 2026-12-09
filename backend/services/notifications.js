@@ -12,8 +12,9 @@
  * other devices.
  */
 const crypto = require('crypto');
+const { db } = require('../db');
 const webpush = require('web-push');
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
 const { getSetting, setSetting } = require('./settings');
 
 const RING_SECONDS = 60;
@@ -22,8 +23,8 @@ const APP_PACKAGE = 'gh.ehealthai.app';
 
 // ---------------------------------------------------------------- schema
 
-function ensureNotificationTables(database = getDb()) {
-  database.exec(`
+async function ensureNotificationTables() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS notifications (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -38,8 +39,8 @@ function ensureNotificationTables(database = getDb()) {
       acked_at TEXT
     )
   `);
-  database.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at)`);
-  database.exec(`
+  await db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at)`);
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS push_devices (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -51,9 +52,9 @@ function ensureNotificationTables(database = getDb()) {
       last_seen_at TEXT
     )
   `);
-  database.exec(`CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id)`);
+  await db.exec(`CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id)`);
   try {
-    database.exec(`ALTER TABLE home_visits ADD COLUMN provider_seen_at TEXT`);
+    await db.exec(`ALTER TABLE home_visits ADD COLUMN provider_seen_at TEXT`);
   } catch {
     /* already there */
   }
@@ -79,8 +80,9 @@ function vapidKeys() {
     const k = webpush.generateVAPIDKeys();
     publicKey = k.publicKey;
     privateKey = k.privateKey;
-    setSetting('vapid_public_key', publicKey);
-    setSetting('vapid_private_key', privateKey);
+    Promise.all([setSetting('vapid_public_key', publicKey), setSetting('vapid_private_key', privateKey)]).catch((err) =>
+      console.warn('[push] could not save VAPID keys:', err.message)
+    );
   }
   return { publicKey, privateKey };
 }
@@ -135,7 +137,7 @@ function clientConfig() {
 
 // ---------------------------------------------------------------- devices
 
-function registerDevice(userId, { kind, token, keys, label } = {}) {
+async function registerDevice(userId, { kind, token, keys, label } = {}) {
   if (kind === 'webpush') {
     const sub = token && typeof token === 'object' ? token : null;
     if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) {
@@ -158,38 +160,33 @@ function registerDevice(userId, { kind, token, keys, label } = {}) {
     throw e;
   }
   const t = now();
-  const db = getDb();
-  const existing = db.prepare(`SELECT id FROM push_devices WHERE token = ?`).get(token);
+  const existing = await db.get(`SELECT id FROM push_devices WHERE token = ?`, token);
   if (existing) {
-    db.prepare(`UPDATE push_devices SET user_id = ?, kind = ?, keys = ?, label = ?, last_seen_at = ? WHERE id = ?`).run(
-      userId,
+    await db.run(`UPDATE push_devices SET user_id = ?, kind = ?, keys = ?, label = ?, last_seen_at = ? WHERE id = ?`, userId,
       kind,
       keys,
       String(label || '').slice(0, 120),
       t,
-      existing.id
-    );
+      existing.id);
     return existing.id;
   }
   const id = uuid();
-  db.prepare(
-    `INSERT INTO push_devices (id, user_id, kind, token, keys, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, userId, kind, token, keys, String(label || '').slice(0, 120), t, t);
+  await db.run(`INSERT INTO push_devices (id, user_id, kind, token, keys, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, userId, kind, token, keys, String(label || '').slice(0, 120), t, t);
   return id;
 }
 
-function removeDevice(userId, token) {
+async function removeDevice(userId, token) {
   const t = token && typeof token === 'object' ? token.endpoint : token;
   if (!t) return;
-  getDb().prepare(`DELETE FROM push_devices WHERE user_id = ? AND token = ?`).run(userId, String(t));
+  await db.run(`DELETE FROM push_devices WHERE user_id = ? AND token = ?`, userId, String(t));
 }
 
-function devicesFor(userId) {
-  return getDb().prepare(`SELECT * FROM push_devices WHERE user_id = ?`).all(userId);
+async function devicesFor(userId) {
+  return await db.all(`SELECT * FROM push_devices WHERE user_id = ?`, userId);
 }
 
-function dropDevice(id) {
-  getDb().prepare(`DELETE FROM push_devices WHERE id = ?`).run(id);
+async function dropDevice(id) {
+  await db.run(`DELETE FROM push_devices WHERE id = ?`, id);
 }
 
 // ---------------------------------------------------------------- sending
@@ -249,7 +246,7 @@ async function sendFcm(device, payload) {
   const body = await res.json().catch(() => ({}));
   const code = JSON.stringify(body?.error?.details || '') + (body?.error?.status || '');
   if (res.status === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(code)) {
-    dropDevice(device.id);
+    await dropDevice(device.id);
     return;
   }
   throw new Error(`FCM ${res.status} ${body?.error?.message || ''}`.trim());
@@ -273,7 +270,7 @@ async function sendWebPush(device, payload) {
     });
   } catch (err) {
     if (err?.statusCode === 404 || err?.statusCode === 410) {
-      dropDevice(device.id);
+      await dropDevice(device.id);
       return;
     }
     throw err;
@@ -282,7 +279,7 @@ async function sendWebPush(device, payload) {
 
 /** Sends to every device of the person; problems are logged, never thrown. */
 async function pushToUser(userId, payload, { only } = {}) {
-  const devices = devicesFor(userId).filter((d) => !only || d.kind === only);
+  const devices = (await devicesFor(userId)).filter((d) => !only || d.kind === only);
   await Promise.allSettled(
     devices.map((d) =>
       (d.kind === 'fcm' ? sendFcm(d, payload) : sendWebPush(d, payload)).catch((err) =>
@@ -326,7 +323,7 @@ function mapRow(n) {
  * kind: 'assignment' | 'visit' | 'reminder' | 'broadcast' | 'general'
  * ring: keep ringing (up to 60 s) until opened — for new home-visit assignments.
  */
-function notifyUser(userId, { kind = 'general', title, body = '', screen = null, refId = null, ring = false } = {}) {
+async function notifyUser(userId, { kind = 'general', title, body = '', screen = null, refId = null, ring = false } = {}) {
   if (!userId || !title) return null;
   const n = {
     id: uuid(),
@@ -339,20 +336,16 @@ function notifyUser(userId, { kind = 'general', title, body = '', screen = null,
     ring: ring ? 1 : 0,
     created_at: now(),
   };
-  getDb()
-    .prepare(
-      `INSERT INTO notifications (id, user_id, kind, title, body, screen, ref_id, ring, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(n.id, n.user_id, n.kind, n.title, n.body, n.screen, n.ref_id, n.ring, n.created_at);
+  await db.run(`INSERT INTO notifications (id, user_id, kind, title, body, screen, ref_id, ring, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, n.id, n.user_id, n.kind, n.title, n.body, n.screen, n.ref_id, n.ring, n.created_at);
 
   const payload = payloadFor(n);
   pushToUser(userId, payload).catch(() => {});
   if (ring) {
     // Browsers can't loop a sound: alert them again every 15 s until opened or 60 s have passed.
     const started = Date.now();
-    const again = () => {
+    const again = async () => {
       if (Date.now() - started >= RING_SECONDS * 1000 - 1000) return;
-      const row = getDb().prepare(`SELECT acked_at FROM notifications WHERE id = ?`).get(n.id);
+      const row = await db.get(`SELECT acked_at FROM notifications WHERE id = ?`, n.id);
       if (!row || row.acked_at) return;
       pushToUser(userId, { ...payload, repeat: true }, { only: 'webpush' }).catch(() => {});
       schedule();
@@ -367,8 +360,8 @@ function notifyUser(userId, { kind = 'general', title, body = '', screen = null,
 }
 
 /** Admin health alerts: sent to every device (the alerts themselves are listed from health_broadcasts). */
-function pushBroadcast({ id, title, message }) {
-  const devices = getDb().prepare(`SELECT DISTINCT user_id FROM push_devices`).all();
+async function pushBroadcast({ id, title, message }) {
+  const devices = await db.all(`SELECT DISTINCT user_id FROM push_devices`);
   const payload = {
     type: 'notify',
     id: `b:${id}`,
@@ -384,20 +377,13 @@ function pushBroadcast({ id, title, message }) {
 
 // ---------------------------------------------------------------- reading
 
-function listForUser(userId, { limit = 50 } = {}) {
-  const db = getDb();
-  const own = db
-    .prepare(`SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`)
-    .all(userId, limit)
+async function listForUser(userId, { limit = 50 } = {}) {
+  const own = (await db.all(`SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`, userId, limit))
     .map(mapRow);
-  const broadcasts = db
-    .prepare(
-      `SELECT b.id, b.title, b.message, b.created_at, r.read_at
+  const broadcasts = (await db.all(`SELECT b.id, b.title, b.message, b.created_at, r.read_at
          FROM health_broadcasts b
          LEFT JOIN health_broadcast_reads r ON r.broadcast_id = b.id AND r.user_id = ?
-        ORDER BY b.created_at DESC LIMIT 20`
-    )
-    .all(userId)
+        ORDER BY b.created_at DESC LIMIT 20`, userId))
     .map((b) => ({
       id: `b:${b.id}`,
       kind: 'broadcast',
@@ -414,49 +400,39 @@ function listForUser(userId, { limit = 50 } = {}) {
   return { items, unread: items.filter((i) => !i.readAt).length, serverTime: now() };
 }
 
-function markRead(userId, id) {
+async function markRead(userId, id) {
   const t = now();
   if (String(id).startsWith('b:')) {
     const bid = String(id).slice(2);
-    const exists = getDb().prepare(`SELECT id FROM health_broadcasts WHERE id = ?`).get(bid);
+    const exists = await db.get(`SELECT id FROM health_broadcasts WHERE id = ?`, bid);
     if (exists) {
-      getDb()
-        .prepare(`INSERT OR IGNORE INTO health_broadcast_reads (id, broadcast_id, user_id, read_at) VALUES (?, ?, ?, ?)`)
-        .run(uuid(), bid, userId, t);
+      await db.run(`INSERT INTO health_broadcast_reads (id, broadcast_id, user_id, read_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, uuid(), bid, userId, t);
     }
     return;
   }
-  getDb().prepare(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`).run(t, id, userId);
+  await db.run(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?`, t, id, userId);
 }
 
-function markAllRead(userId) {
+async function markAllRead(userId) {
   const t = now();
-  getDb().prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`).run(t, userId);
-  const unread = getDb()
-    .prepare(
-      `SELECT b.id FROM health_broadcasts b
+  await db.run(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`, t, userId);
+  const unread = await db.all(`SELECT b.id FROM health_broadcasts b
         LEFT JOIN health_broadcast_reads r ON r.broadcast_id = b.id AND r.user_id = ?
-       WHERE r.id IS NULL`
-    )
-    .all(userId);
-  for (const b of unread) markRead(userId, `b:${b.id}`);
+       WHERE r.id IS NULL`, userId);
+  for (const b of unread) await markRead(userId, `b:${b.id}`);
 }
 
 /** The person opened the alert: stop ringing everywhere and record that they saw it. */
-function acknowledge(userId, id) {
-  const n = getDb().prepare(`SELECT * FROM notifications WHERE id = ? AND user_id = ?`).get(id, userId);
+async function acknowledge(userId, id) {
+  const n = await db.get(`SELECT * FROM notifications WHERE id = ? AND user_id = ?`, id, userId);
   if (!n) {
-    markRead(userId, id);
+    await markRead(userId, id);
     return null;
   }
   const t = now();
-  getDb()
-    .prepare(`UPDATE notifications SET acked_at = COALESCE(acked_at, ?), read_at = COALESCE(read_at, ?) WHERE id = ?`)
-    .run(t, t, id);
+  await db.run(`UPDATE notifications SET acked_at = COALESCE(acked_at, ?), read_at = COALESCE(read_at, ?) WHERE id = ?`, t, t, id);
   if (n.kind === 'assignment' && n.ref_id) {
-    getDb()
-      .prepare(`UPDATE home_visits SET provider_seen_at = COALESCE(provider_seen_at, ?) WHERE id = ?`)
-      .run(t, n.ref_id);
+    await db.run(`UPDATE home_visits SET provider_seen_at = COALESCE(provider_seen_at, ?) WHERE id = ?`, t, n.ref_id);
   }
   if (n.ring && !n.acked_at) pushToUser(userId, { type: 'cancel', id }).catch(() => {});
   return mapRow({ ...n, acked_at: n.acked_at || t, read_at: n.read_at || t });
@@ -466,16 +442,12 @@ function acknowledge(userId, id) {
 
 let reminderTimer = null;
 
-function runDueReminders(at = new Date()) {
+async function runDueReminders(at = new Date()) {
   const { computeNextFire } = require('../routes/health');
   const nowIso = at.toISOString();
-  const due = getDb()
-    .prepare(
-      `SELECT * FROM medication_reminders
+  const due = await db.all(`SELECT * FROM medication_reminders
         WHERE is_active = 1 AND next_fire_at IS NOT NULL AND next_fire_at <= ?
-          AND (ends_at IS NULL OR ends_at = '' OR ends_at > ?)`
-    )
-    .all(nowIso, nowIso);
+          AND (ends_at IS NULL OR ends_at = '' OR ends_at > ?)`, nowIso, nowIso);
   let sent = 0;
   for (const r of due) {
     let times = [];
@@ -485,10 +457,10 @@ function runDueReminders(at = new Date()) {
       times = [];
     }
     const next = computeNextFire(times, new Date(at.getTime() + 1000));
-    getDb().prepare(`UPDATE medication_reminders SET next_fire_at = ?, updated_at = ? WHERE id = ?`).run(next, now(), r.id);
+    await db.run(`UPDATE medication_reminders SET next_fire_at = ?, updated_at = ? WHERE id = ?`, next, now(), r.id);
     // Missed while the server was down for a long time? Move on without an old alert.
     if (at.getTime() - new Date(r.next_fire_at).getTime() > 30 * 60 * 1000) continue;
-    notifyUser(r.user_id, {
+    await notifyUser(r.user_id, {
       kind: 'reminder',
       title: `Time for your medicine: ${r.medication_name}`,
       body: [r.dosage_text, 'Tap to mark it as taken.'].filter(Boolean).join(' · '),
@@ -502,9 +474,9 @@ function runDueReminders(at = new Date()) {
 
 function startReminderScheduler() {
   if (reminderTimer || process.env.REMINDER_SCHEDULER === 'off') return;
-  const tick = () => {
+  const tick = async () => {
     try {
-      runDueReminders();
+      await runDueReminders();
     } catch (err) {
       console.warn('[notifications] reminder check failed:', err.message);
     }

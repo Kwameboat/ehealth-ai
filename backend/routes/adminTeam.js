@@ -3,9 +3,10 @@
  * Add admin users, choose their modules, reset passwords, turn accounts off.
  */
 const express = require('express');
+const { db } = require('../db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
 const { MODULES, PRESETS, normalizePermissions, adminProfile } = require('../services/adminAccess');
 const { checkNewPassword, markPasswordChanged, mainAdminUsername } = require('../services/adminUser');
 
@@ -24,10 +25,8 @@ function isMain(row) {
   return row && row.username.toLowerCase() === mainAdminUsername().toLowerCase();
 }
 
-function activeOwnerCount(db, exceptId = null) {
-  return db
-    .prepare("SELECT COUNT(*) AS c FROM admins WHERE role = 'owner' AND is_active = 1 AND id != ?")
-    .get(exceptId || '').c;
+async function activeOwnerCount(db, exceptId = null) {
+  return (await db.get("SELECT COUNT(*) AS c FROM admins WHERE role = 'owner' AND is_active = 1 AND id != ?", exceptId || '')).c;
 }
 
 function listProfile(row, me) {
@@ -38,13 +37,12 @@ function bad(res, message, field) {
   return res.status(400).json({ error: { message, field } });
 }
 
-router.get('/', (req, res) => {
-  const rows = getDb().prepare('SELECT * FROM admins ORDER BY (role = \'owner\') DESC, lower(COALESCE(full_name, username))').all();
+router.get('/', async (req, res) => {
+  const rows = await db.all('SELECT * FROM admins ORDER BY (role = \'owner\') DESC, lower(COALESCE(full_name, username))');
   res.json({ admins: rows.map((r) => listProfile(r, req.adminId)), modules: MODULES, presets: PRESETS });
 });
 
-router.post('/', (req, res) => {
-  const db = getDb();
+router.post('/', async (req, res) => {
   const b = req.body || {};
   const username = String(b.username || '').trim().toLowerCase();
   const fullName = String(b.fullName || '').trim().slice(0, 80);
@@ -55,7 +53,7 @@ router.post('/', (req, res) => {
     return bad(res, 'Username: 3–32 characters, lowercase letters, numbers, dot, dash or underscore.', 'username');
   }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(res, 'That email does not look right.', 'email');
-  if (db.prepare('SELECT 1 FROM admins WHERE lower(username) = ?').get(username)) {
+  if (await db.get('SELECT 1 FROM admins WHERE lower(username) = ?', username)) {
     return bad(res, 'That username is already taken.', 'username');
   }
   const permissions = normalizePermissions(b.permissions);
@@ -72,19 +70,16 @@ router.post('/', (req, res) => {
 
   const id = uuid();
   const ts = now();
-  db.prepare(
-    `INSERT INTO admins (id, username, password_hash, created_at, full_name, email, role, permissions,
+  await db.run(`INSERT INTO admins (id, username, password_hash, created_at, full_name, email, role, permissions,
        is_active, must_change_password, pw_changed_at, created_by, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, ?)`
-  ).run(id, username, bcrypt.hashSync(password, 10), ts, fullName, email || null, role, JSON.stringify(permissions), req.admin.username, ts);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, ?)`, id, username, await bcrypt.hash(password, 10), ts, fullName, email || null, role, JSON.stringify(permissions), req.admin.username, ts);
   console.log(`[admin] ${req.admin.username} added admin "${username}" (${role})`);
-  const row = db.prepare('SELECT * FROM admins WHERE id = ?').get(id);
+  const row = await db.get('SELECT * FROM admins WHERE id = ?', id);
   res.status(201).json({ admin: listProfile(row, req.adminId), temporaryPassword: password, generated });
 });
 
-router.patch('/:id', (req, res) => {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.params.id);
+router.patch('/:id', async (req, res) => {
+  const row = await db.get('SELECT * FROM admins WHERE id = ?', req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Admin not found.' } });
   const b = req.body || {};
   const self = row.id === req.adminId;
@@ -104,7 +99,7 @@ router.patch('/:id', (req, res) => {
   if (newRole !== row.role) {
     if (isMain(row)) return bad(res, 'The main account is always an owner.');
     if (self) return bad(res, "You can't change your own role.");
-    if (row.role === 'owner' && activeOwnerCount(db, row.id) < 1) return bad(res, 'There must always be at least one owner.');
+    if (row.role === 'owner' && await activeOwnerCount(db, row.id) < 1) return bad(res, 'There must always be at least one owner.');
     updates.role = newRole;
   }
   if (b.permissions !== undefined) {
@@ -119,7 +114,7 @@ router.patch('/:id', (req, res) => {
     if (!active) {
       if (self) return bad(res, "You can't turn off your own account.");
       if (isMain(row)) return bad(res, "The main account can't be turned off.");
-      if (row.role === 'owner' && activeOwnerCount(db, row.id) < 1) return bad(res, 'There must always be at least one active owner.');
+      if (row.role === 'owner' && await activeOwnerCount(db, row.id) < 1) return bad(res, 'There must always be at least one active owner.');
     }
     updates.is_active = active ? 1 : 0;
   }
@@ -127,37 +122,33 @@ router.patch('/:id', (req, res) => {
 
   updates.updated_at = now();
   const cols = Object.keys(updates);
-  db.prepare(`UPDATE admins SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => updates[c]), row.id);
+  await db.run(`UPDATE admins SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((c) => updates[c]), row.id);
   console.log(`[admin] ${req.admin.username} updated admin "${row.username}": ${cols.filter((c) => c !== 'updated_at').join(', ')}`);
-  res.json({ admin: listProfile(db.prepare('SELECT * FROM admins WHERE id = ?').get(row.id), req.adminId) });
+  res.json({ admin: listProfile(await db.get('SELECT * FROM admins WHERE id = ?', row.id), req.adminId) });
 });
 
-router.post('/:id/reset-password', (req, res) => {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.params.id);
+router.post('/:id/reset-password', async (req, res) => {
+  const row = await db.get('SELECT * FROM admins WHERE id = ?', req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Admin not found.' } });
   if (row.id === req.adminId) return bad(res, 'Use Change Password to change your own password.');
   const password = tempPassword();
-  db.prepare('UPDATE admins SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?').run(
-    bcrypt.hashSync(password, 10),
+  await db.run('UPDATE admins SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?', await bcrypt.hash(password, 10),
     now(),
-    row.id
-  );
-  markPasswordChanged(row.id); // signs them out everywhere
+    row.id);
+  await markPasswordChanged(row.id); // signs them out everywhere
   console.log(`[admin] ${req.admin.username} reset the password of "${row.username}"`);
   res.json({ temporaryPassword: password });
 });
 
-router.delete('/:id', (req, res) => {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM admins WHERE id = ?').get(req.params.id);
+router.delete('/:id', async (req, res) => {
+  const row = await db.get('SELECT * FROM admins WHERE id = ?', req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Admin not found.' } });
   if (row.id === req.adminId) return bad(res, "You can't delete your own account.");
   if (isMain(row)) return bad(res, "The main account can't be deleted.");
-  if (row.role === 'owner' && Number(row.is_active) && activeOwnerCount(db, row.id) < 1) {
+  if (row.role === 'owner' && Number(row.is_active) && await activeOwnerCount(db, row.id) < 1) {
     return bad(res, 'There must always be at least one active owner.');
   }
-  db.prepare('DELETE FROM admins WHERE id = ?').run(row.id);
+  await db.run('DELETE FROM admins WHERE id = ?', row.id);
   console.log(`[admin] ${req.admin.username} deleted admin "${row.username}"`);
   res.json({ ok: true });
 });

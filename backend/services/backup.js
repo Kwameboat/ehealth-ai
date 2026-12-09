@@ -15,7 +15,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { getDb, now, DB_PATH } = require('../db/init');
+const { getDb, DB_PATH } = require('../db/init');
+const { usePg } = require('../db');
+const settings = require('./settings');
 const { createS3Client } = require('./s3Client');
 const { packBackup, unpackBackup, isEncrypted } = require('./backupCrypto');
 
@@ -44,20 +46,16 @@ let timer = null;
 
 function readSetting(key) {
   try {
-    const row = getDb().prepare('SELECT value FROM system_settings WHERE key = ?').get(key);
-    return row?.value ?? null;
+    return settings.getSetting(key) ?? null;
   } catch {
     return null;
   }
 }
 
 function writeSetting(key, value) {
-  getDb()
-    .prepare(
-      `INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-    )
-    .run(key, value == null ? '' : String(value), now());
+  return Promise.resolve(settings.setSetting(key, value == null ? '' : String(value))).catch((err) =>
+    console.warn('[backup] could not save setting', key, err.message)
+  );
 }
 
 function raw(field) {
@@ -192,6 +190,9 @@ async function pruneRemote(cfg) {
 }
 
 async function snapshotBytes() {
+  // PostgreSQL: the backup is still one SQLite file, built from the live data, so every
+  // backup can be opened, tested and restored the same way (restoring imports it back).
+  if (usePg()) return require('../db/pgImport').exportToSqliteBytes();
   const db = getDb();
   if (typeof db.snapshot === 'function') return db.snapshot();
   if (typeof db.flush === 'function') await db.flush();
@@ -200,7 +201,7 @@ async function snapshotBytes() {
 
 function recordSystemActivity(summary, outcome, details) {
   try {
-    require('./adminActivity').recordActivity({
+    Promise.resolve(require('./adminActivity').recordActivity({
       username: 'automatic',
       kind: 'system',
       action: 'backups.auto',
@@ -208,7 +209,7 @@ function recordSystemActivity(summary, outcome, details) {
       outcome,
       summary,
       details,
-    });
+    })).catch(() => undefined);
   } catch {
     /* ignore */
   }
@@ -352,9 +353,9 @@ async function testRestore() {
         counts: {
           users: count('users'),
           homeVisits: count('home_visits'),
-          consultations: count('doctor_consultations'),
+          consultations: count('consultations'),
           payments: count('payments'),
-          admins: count('admin_users'),
+          admins: count('admins'),
         },
       });
     } finally {

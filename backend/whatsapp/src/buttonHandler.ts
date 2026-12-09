@@ -22,21 +22,21 @@ export async function handleButtonOrListReply(
   const [action, id] = buttonId.includes(':') ? buttonId.split(':') : [buttonId, ''];
 
   if (action === 'reminder_taken' && id) {
-    if (markReminderTaken(deps, id, userId)) {
+    if ((await markReminderTaken(deps, id, userId))) {
       await sendTextMessage(config, phone, '✅ Great job! Marked as taken.');
     }
     return true;
   }
 
   if (action === 'reminder_snooze' && id) {
-    if (snoozeReminder(deps, id, userId, 30)) {
+    if ((await snoozeReminder(deps, id, userId, 30))) {
       await sendTextMessage(config, phone, '⏳ Snoozed 30 minutes.');
     }
     return true;
   }
 
   if (action === 'reminder_setup_yes' && id) {
-    const reminderId = activateReminderFromSession(deps, id, userId);
+    const reminderId = (await activateReminderFromSession(deps, id, userId));
     await sendTextMessage(
       config,
       phone,
@@ -46,7 +46,7 @@ export async function handleButtonOrListReply(
   }
 
   if (action === 'reminder_setup_no' && id) {
-    deleteSession(deps, id);
+    (await deleteSession(deps, id));
     await sendTextMessage(config, phone, 'OK — say "remind me" anytime.');
     return true;
   }
@@ -58,20 +58,20 @@ export async function handleButtonOrListReply(
   }
 
   if (action === 'delivery_no' && id) {
-    deleteSession(deps, id);
+    (await deleteSession(deps, id));
     await sendTextMessage(config, phone, 'OK. Share location to find a pharmacy.');
     return true;
   }
 
   if (action === 'lab_explain' && id) {
-    const session = getSession(deps, id);
+    const session = (await getSession(deps, id));
     const reply = await handleLabExplain(apiKey, String(session?.payload?.summary || ''));
     await sendTextMessage(config, phone, reply);
     return true;
   }
 
   if (action === 'lab_find_doctor' && id) {
-    deleteSession(deps, id);
+    (await deleteSession(deps, id));
     await sendTextMessage(config, phone, 'Share your location 📍 to find nearby clinics.');
     return true;
   }

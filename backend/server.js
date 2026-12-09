@@ -10,12 +10,13 @@ for (const dir of [path.join(__dirname, 'node_modules'), path.join(__dirname, '.
 }
 
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { db } = require('./db');
 
 const cors = require('cors');
 const express = require('express');
+require('./middleware/asyncErrors');
 const fs = require('fs');
 
-const { getDb } = require('./db/init');
 const {
   ensureDbReadyWithRecovery,
   startupDatabase,
@@ -58,6 +59,10 @@ const { requireAdminAuth } = require('./middleware/adminAuth');
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// Smaller responses on mobile data (gzip), and standard protective headers.
+app.use(require('compression')());
+app.use(require('./middleware/securityHeaders'));
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || (isProd ? '0.0.0.0' : '127.0.0.1');
@@ -183,7 +188,7 @@ app.get('/api/health', async (req, res) => {
       ),
     ]);
     if (!result.ok) throw new Error(result.error || 'Database not ready');
-    probeOk();
+    await probeOk();
     const diag = getDbStatus();
     return res.json({
       status: 'ok',
@@ -211,8 +216,8 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-function probeOk() {
-  getDb().prepare('SELECT 1 AS ok').get();
+async function probeOk() {
+  await db.get('SELECT 1 AS ok');
 }
 app.post(
   '/api/payments/webhook',
@@ -221,6 +226,18 @@ app.post(
 );
 
 app.use(express.json({ limit: '20mb' }));
+
+// Request limits (see middleware/rateLimit.js). After the body parser: some limits key on the email.
+{
+  const { rules, AI_PATHS } = require('./middleware/rateLimit');
+  app.use('/api', rules.api);
+  app.post('/api/auth/login', rules.loginIp, rules.loginAccount);
+  app.post('/api/auth/register', rules.register);
+  app.post('/api/auth/password/forgot', rules.resetRequestIp, rules.resetRequestAccount);
+  app.post(['/api/auth/password/verify', '/api/auth/password/reset'], rules.resetVerify);
+  app.post('/admin/api/login', rules.adminLogin);
+  app.use((req, res, next) => (req.method !== 'GET' && AI_PATHS.test(req.path) ? rules.aiIp(req, res, () => rules.aiUser(req, res, next)) : next()));
+}
 
 app.use(async (req, res, next) => {
   if (
@@ -411,7 +428,6 @@ app.use((req, res) => {
 
 function flushDbSync() {
   try {
-    const db = getDb();
     if (typeof db.flush === 'function') return Promise.resolve(db.flush()).catch(() => undefined);
   } catch {
     /* ignore */
@@ -468,7 +484,7 @@ const listenPort = Number(process.env.PORT) || PORT;
   await dbStartupPromise;
   try {
     const { getDashboardData } = require('./services/dashboardCache');
-    getDashboardData(getDb());
+    await getDashboardData(db);
     console.log('[cache] Dashboard stats warmed');
   } catch (e) {
     console.warn('[cache] Dashboard warm skipped:', e.message);

@@ -7,7 +7,8 @@
  * privacy_requests (no health data in it).
  */
 const crypto = require('crypto');
-const { getDb, uuid, now } = require('../db/init');
+const { db } = require('../db');
+const { uuid, now } = require('../db/init');
 const { getSetting } = require('./settings');
 
 /** Bump when the privacy notice changes in a way patients must agree to again. */
@@ -40,8 +41,8 @@ const REQUIRED_POINTS = [
 
 const DELETED_USER = 'deleted-user';
 
-function ensurePrivacyTables(database = getDb()) {
-  database.exec(`
+async function ensurePrivacyTables() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS user_consents (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -68,13 +69,13 @@ function ensurePrivacyTables(database = getDb()) {
     ['consent_at', 'TEXT'],
   ]) {
     try {
-      database.exec(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
+      await db.exec(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
     } catch {
       /* exists */
     }
   }
   try {
-    database.exec('ALTER TABLE user_consents ADD COLUMN terms_version TEXT');
+    await db.exec('ALTER TABLE user_consents ADD COLUMN terms_version TEXT');
   } catch {
     /* exists */
   }
@@ -110,14 +111,12 @@ function parseOptional(raw) {
   }
 }
 
-function latestConsent(userId) {
-  return getDb()
-    .prepare('SELECT * FROM user_consents WHERE user_id = ? ORDER BY created_at DESC LIMIT 1')
-    .get(userId);
+async function latestConsent(userId) {
+  return await db.get('SELECT * FROM user_consents WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', userId);
 }
 
-function consentStatus(userId) {
-  const row = latestConsent(userId);
+async function consentStatus(userId) {
+  const row = await latestConsent(userId);
   return {
     policyVersion: POLICY_VERSION,
     accepted: Boolean(row && row.required_accepted && row.policy_version === POLICY_VERSION),
@@ -132,7 +131,7 @@ function needsConsent(userRow) {
 }
 
 /** Store a new consent record (history is kept: one row per change). */
-function recordConsent(userId, { accepted, optional }, req, source = 'app') {
+async function recordConsent(userId, { accepted, optional }, req, source = 'app') {
   if (!accepted) {
     const err = new Error('Please agree to the privacy notice to use eHealth AI.');
     err.status = 400;
@@ -140,12 +139,8 @@ function recordConsent(userId, { accepted, optional }, req, source = 'app') {
   }
   const ts = now();
   const opt = parseOptional(optional);
-  const db = getDb();
-  db.prepare(
-    `INSERT INTO user_consents (id, user_id, policy_version, terms_version, required_accepted, optional, source, ip, user_agent, created_at)
-     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
-  ).run(
-    uuid(),
+  await db.run(`INSERT INTO user_consents (id, user_id, policy_version, terms_version, required_accepted, optional, source, ip, user_agent, created_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`, uuid(),
     userId,
     POLICY_VERSION,
     TERMS_VERSION,
@@ -153,10 +148,9 @@ function recordConsent(userId, { accepted, optional }, req, source = 'app') {
     source,
     String(req?.ip || '').replace(/^::ffff:/, '').slice(0, 64) || null,
     String(req?.get?.('user-agent') || '').slice(0, 200) || null,
-    ts
-  );
-  db.prepare('UPDATE users SET consent_version = ?, consent_at = ? WHERE id = ?').run(POLICY_VERSION, ts, userId);
-  return consentStatus(userId);
+    ts);
+  await db.run('UPDATE users SET consent_version = ?, consent_at = ? WHERE id = ?', POLICY_VERSION, ts, userId);
+  return await consentStatus(userId);
 }
 
 function userRef(userId) {
@@ -164,24 +158,21 @@ function userRef(userId) {
   return crypto.createHash('sha256').update(String(userId)).digest('hex').slice(0, 16);
 }
 
-function addReceipt(type, userId, requestedBy, summary) {
-  getDb()
-    .prepare('INSERT INTO privacy_requests (id, type, user_ref, requested_by, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(uuid(), type, userRef(userId), requestedBy, summary || null, now());
+async function addReceipt(type, userId, requestedBy, summary) {
+  await db.run('INSERT INTO privacy_requests (id, type, user_ref, requested_by, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)', uuid(), type, userRef(userId), requestedBy, summary || null, now());
 }
 
-function all(sql, ...params) {
+async function all(sql, ...params) {
   try {
-    return getDb().prepare(sql).all(...params);
+    return await db.all(sql, ...params);
   } catch {
     return [];
   }
 }
 
 /** Everything stored about a patient, as one JSON document. */
-function exportUserData(userId, requestedBy = 'patient') {
-  const db = getDb();
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+async function exportUserData(userId, requestedBy = 'patient') {
+  const user = await db.get('SELECT * FROM users WHERE id = ?', userId);
   if (!user) return null;
   const { password_hash: _pw, ...account } = user;
   const phone = user.phone || null;
@@ -194,30 +185,30 @@ function exportUserData(userId, requestedBy = 'patient') {
         'This file holds everything eHealth AI stores about you on its server. Chat conversations are kept only on your own phone or browser, not on the server.',
     },
     account,
-    consents: all('SELECT policy_version, terms_version, required_accepted, optional, source, created_at FROM user_consents WHERE user_id = ? ORDER BY created_at', userId).map(
+    consents: (await all('SELECT policy_version, terms_version, required_accepted, optional, source, created_at FROM user_consents WHERE user_id = ? ORDER BY created_at', userId)).map(
       (c) => ({ ...c, optional: parseOptional(c.optional) })
     ),
-    familyProfiles: all('SELECT * FROM family_profiles WHERE owner_user_id = ?', userId),
-    medicationReminders: all('SELECT * FROM medication_reminders WHERE user_id = ?', userId),
-    reminderEvents: all('SELECT * FROM reminder_events WHERE user_id = ?', userId),
-    healthReadings: all('SELECT * FROM health_tracker_logs WHERE user_id = ? ORDER BY created_at', userId),
-    homeVisits: all('SELECT * FROM home_visits WHERE user_id = ? ORDER BY created_at', userId),
-    doctorConsultations: all('SELECT * FROM consultations WHERE user_id = ? ORDER BY created_at', userId),
-    medicineDeliveries: all('SELECT * FROM wa_delivery_orders WHERE user_id = ? ORDER BY created_at', userId),
-    payments: all(
+    familyProfiles: await all('SELECT * FROM family_profiles WHERE owner_user_id = ?', userId),
+    medicationReminders: await all('SELECT * FROM medication_reminders WHERE user_id = ?', userId),
+    reminderEvents: await all('SELECT * FROM reminder_events WHERE user_id = ?', userId),
+    healthReadings: await all('SELECT * FROM health_tracker_logs WHERE user_id = ? ORDER BY created_at', userId),
+    homeVisits: await all('SELECT * FROM home_visits WHERE user_id = ? ORDER BY created_at', userId),
+    doctorConsultations: await all('SELECT * FROM consultations WHERE user_id = ? ORDER BY created_at', userId),
+    medicineDeliveries: await all('SELECT * FROM wa_delivery_orders WHERE user_id = ? ORDER BY created_at', userId),
+    payments: await all(
       'SELECT id, package_id, paystack_reference, amount_kobo, currency, points_to_credit, status, created_at, completed_at FROM payments WHERE user_id = ? ORDER BY created_at',
       userId
     ),
-    pointsHistory: all('SELECT id, amount, balance_after, type, feature_key, note, created_at FROM point_transactions WHERE user_id = ? ORDER BY created_at', userId),
-    featureUsage: all('SELECT feature_key, points_charged, status, created_at FROM usage_logs WHERE user_id = ? ORDER BY created_at', userId),
-    whatsappMessages: all(
+    pointsHistory: await all('SELECT id, amount, balance_after, type, feature_key, note, created_at FROM point_transactions WHERE user_id = ? ORDER BY created_at', userId),
+    featureUsage: await all('SELECT feature_key, points_charged, status, created_at FROM usage_logs WHERE user_id = ? ORDER BY created_at', userId),
+    whatsappMessages: await all(
       `SELECT message_type, feature_key, points_charged, status, payload_preview, response_preview, created_at FROM whatsapp_logs
        WHERE user_id = ? ${phone ? 'OR phone = ?' : ''} ORDER BY created_at`,
       ...(phone ? [userId, phone] : [userId])
     ),
-    healthAlertsRead: all('SELECT broadcast_id, read_at FROM health_broadcast_reads WHERE user_id = ?', userId),
+    healthAlertsRead: await all('SELECT broadcast_id, read_at FROM health_broadcast_reads WHERE user_id = ?', userId),
   };
-  addReceipt('export', userId, requestedBy, `Exported ${Object.keys(data).length - 1} sections`);
+  await addReceipt('export', userId, requestedBy, `Exported ${Object.keys(data).length - 1} sections`);
   return data;
 }
 
@@ -226,35 +217,34 @@ function exportUserData(userId, requestedBy = 'patient') {
  * keep (payments, completed visits and consultations) stay without anything that
  * identifies the person.
  */
-function deleteUserData(userId, requestedBy = 'patient') {
-  const db = getDb();
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+async function deleteUserData(userId, requestedBy = 'patient') {
+  const user = await db.get('SELECT * FROM users WHERE id = ?', userId);
   if (!user) return null;
   const phone = user.phone || null;
   const ts = now();
   const counts = {};
-  const run = (label, sql, ...params) => {
+  const run = async (label, sql, ...params) => {
     try {
-      counts[label] = (counts[label] || 0) + db.prepare(sql).run(...params).changes;
+      counts[label] = (counts[label] || 0) + (await db.run(sql, ...params)).changes;
     } catch (err) {
       console.warn(`[privacy] ${label}:`, err.message);
     }
   };
 
   // Deleted outright
-  run('familyProfiles', 'DELETE FROM family_profiles WHERE owner_user_id = ?', userId);
-  run('reminders', 'DELETE FROM medication_reminders WHERE user_id = ?', userId);
-  run('reminderEvents', 'DELETE FROM reminder_events WHERE user_id = ?', userId);
-  run('healthReadings', 'DELETE FROM health_tracker_logs WHERE user_id = ?', userId);
-  run('whatsappSessions', `DELETE FROM wa_sessions WHERE user_id = ?${phone ? ' OR phone = ?' : ''}`, ...(phone ? [userId, phone] : [userId]));
-  run('whatsappMessages', `DELETE FROM whatsapp_logs WHERE user_id = ?${phone ? ' OR phone = ?' : ''}`, ...(phone ? [userId, phone] : [userId]));
-  run('alertsRead', 'DELETE FROM health_broadcast_reads WHERE user_id = ?', userId);
-  run('featureUsage', 'DELETE FROM usage_logs WHERE user_id = ?', userId);
-  run('pointsHistory', 'DELETE FROM point_transactions WHERE user_id = ?', userId);
-  run('consents', 'DELETE FROM user_consents WHERE user_id = ?', userId);
+  await run('familyProfiles', 'DELETE FROM family_profiles WHERE owner_user_id = ?', userId);
+  await run('reminders', 'DELETE FROM medication_reminders WHERE user_id = ?', userId);
+  await run('reminderEvents', 'DELETE FROM reminder_events WHERE user_id = ?', userId);
+  await run('healthReadings', 'DELETE FROM health_tracker_logs WHERE user_id = ?', userId);
+  await run('whatsappSessions', `DELETE FROM wa_sessions WHERE user_id = ?${phone ? ' OR phone = ?' : ''}`, ...(phone ? [userId, phone] : [userId]));
+  await run('whatsappMessages', `DELETE FROM whatsapp_logs WHERE user_id = ?${phone ? ' OR phone = ?' : ''}`, ...(phone ? [userId, phone] : [userId]));
+  await run('alertsRead', 'DELETE FROM health_broadcast_reads WHERE user_id = ?', userId);
+  await run('featureUsage', 'DELETE FROM usage_logs WHERE user_id = ?', userId);
+  await run('pointsHistory', 'DELETE FROM point_transactions WHERE user_id = ?', userId);
+  await run('consents', 'DELETE FROM user_consents WHERE user_id = ?', userId);
 
   // Kept for accounting and service records, with personal details removed
-  run(
+  await run(
     'homeVisits',
     `UPDATE home_visits SET
        status = CASE WHEN status IN ('requested','confirmed','on_the_way','in_progress') THEN 'cancelled' ELSE status END,
@@ -267,7 +257,7 @@ function deleteUserData(userId, requestedBy = 'patient') {
     ts,
     userId
   );
-  run(
+  await run(
     'consultations',
     `UPDATE consultations SET
        status = CASE WHEN status IN ('pending','scheduled') THEN 'cancelled' ELSE status END,
@@ -277,23 +267,23 @@ function deleteUserData(userId, requestedBy = 'patient') {
     ts,
     userId
   );
-  run(
+  await run(
     'deliveries',
     `UPDATE wa_delivery_orders SET user_id = ?, medication_name = '[deleted]', delivery_address = NULL WHERE user_id = ?`,
     DELETED_USER,
     userId
   );
-  run('payments', 'UPDATE payments SET user_id = ?, paystack_response = NULL WHERE user_id = ?', DELETED_USER, userId);
+  await run('payments', 'UPDATE payments SET user_id = ?, paystack_response = NULL WHERE user_id = ?', DELETED_USER, userId);
   // A health worker's app login goes; their professional record stays with the clinic.
-  run('providerLogin', 'UPDATE home_care_providers SET user_id = NULL WHERE user_id = ?', userId);
+  await run('providerLogin', 'UPDATE home_care_providers SET user_id = NULL WHERE user_id = ?', userId);
 
-  run('account', 'DELETE FROM users WHERE id = ?', userId);
+  await run('account', 'DELETE FROM users WHERE id = ?', userId);
 
   // Admin activity log: keep what staff did, but not who the patient was.
   const names = [user.full_name, user.email].filter(Boolean);
   try {
-    const rows = db.prepare("SELECT id, summary FROM admin_activity WHERE target_id = ?").all(userId);
-    rows.forEach((r) => {
+    const rows = await db.all("SELECT id, summary FROM admin_activity WHERE target_id = ?", userId);
+    for (const r of rows) {
       let summary = r.summary || '';
       names.forEach((n) => {
         summary = summary
@@ -301,8 +291,8 @@ function deleteUserData(userId, requestedBy = 'patient') {
           .split(`“${n}”`).join('a deleted patient')
           .split(n).join('a deleted patient');
       });
-      db.prepare('UPDATE admin_activity SET target_name = NULL, summary = ? WHERE id = ?').run(summary, r.id);
-    });
+      await db.run('UPDATE admin_activity SET target_name = NULL, summary = ? WHERE id = ?', summary, r.id);
+    }
     counts.activityScrubbed = rows.length;
   } catch {
     /* activity table may not exist yet */
@@ -312,7 +302,7 @@ function deleteUserData(userId, requestedBy = 'patient') {
     .filter(([, n]) => n)
     .map(([k, n]) => `${k}: ${n}`)
     .join(', ');
-  addReceipt('delete', userId, requestedBy, summary);
+  await addReceipt('delete', userId, requestedBy, summary);
   console.log(`[privacy] account erased (${requestedBy}) ref=${userRef(userId)} — ${summary}`);
   return { counts, ref: userRef(userId) };
 }
@@ -321,9 +311,9 @@ function deleteUserData(userId, requestedBy = 'patient') {
  * For app routes that handle health data: the patient must have accepted the
  * current privacy notice. (The app asks first; this is the server-side check.)
  */
-function requireConsent(req, res, next) {
+async function requireConsent(req, res, next) {
   try {
-    const row = getDb().prepare('SELECT consent_version FROM users WHERE id = ?').get(req.userId);
+    const row = await db.get('SELECT consent_version FROM users WHERE id = ?', req.userId);
     if (row && !needsConsent(row)) return next();
     return res.status(403).json({
       error: { code: 'CONSENT_REQUIRED', message: 'Please read and accept the privacy notice to continue.' },
@@ -337,13 +327,12 @@ function listReceipts(limit = 100) {
   return all('SELECT * FROM privacy_requests ORDER BY created_at DESC LIMIT ?', Math.min(limit, 500));
 }
 
-function consentStats() {
-  const db = getDb();
-  const total = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
-  const current = db.prepare('SELECT COUNT(*) AS c FROM users WHERE consent_version = ?').get(POLICY_VERSION).c;
+async function consentStats() {
+  const total = (await db.get('SELECT COUNT(*) AS c FROM users')).c;
+  const current = (await db.get('SELECT COUNT(*) AS c FROM users WHERE consent_version = ?', POLICY_VERSION)).c;
   const optional = {};
   for (const c of OPTIONAL_CONSENTS) optional[c.key] = 0;
-  const latest = all(
+  const latest = await all(
     `SELECT c.optional FROM user_consents c
      JOIN (SELECT user_id, MAX(created_at) AS m FROM user_consents GROUP BY user_id) x ON x.user_id = c.user_id AND x.m = c.created_at`
   );

@@ -1,7 +1,7 @@
 const express = require('express');
+const { db } = require('../db');
 const crypto = require('crypto');
 const { requireUserAuth } = require('../middleware/userAuth');
-const { getDb } = require('../db/init');
 const { initializeTransaction, verifyWebhookSignature, isConfigured } = require('../services/paystack');
 const {
   getActivePackages,
@@ -16,8 +16,8 @@ const router = express.Router();
 
 const { buildPaymentCallbackUrl: buildCallbackUrl } = require('../services/paymentCallback');
 
-router.get('/packages', requireUserAuth, (req, res) => {
-  const packages = getActivePackages().map((p) => ({
+router.get('/packages', requireUserAuth, async (req, res) => {
+  const packages = (await getActivePackages()).map((p) => ({
     id: p.id,
     name: p.name,
     points: p.points,
@@ -37,18 +37,18 @@ router.post('/initialize', requireUserAuth, async (req, res) => {
     }
 
     const { packageId } = req.body || {};
-    const pkg = getPackageById(packageId);
+    const pkg = await getPackageById(packageId);
     if (!pkg) {
       return res.status(400).json({ error: { message: 'Invalid point package' } });
     }
 
-    const user = getDb().prepare('SELECT email FROM users WHERE id = ?').get(req.userId);
+    const user = await db.get('SELECT email FROM users WHERE id = ?', req.userId);
     if (!user?.email) {
       return res.status(400).json({ error: { message: 'User email required for payment' } });
     }
 
     const reference = `EH_${crypto.randomBytes(12).toString('hex')}`;
-    createPendingPayment(req.userId, pkg, reference);
+    await createPendingPayment(req.userId, pkg, reference);
 
     const init = await initializeTransaction({
       email: user.email,
@@ -82,7 +82,7 @@ router.post('/initialize', requireUserAuth, async (req, res) => {
 router.get('/verify/:reference', requireUserAuth, async (req, res) => {
   try {
     const { reference } = req.params;
-    const payment = getPaymentByReference(reference);
+    const payment = await getPaymentByReference(reference);
     if (!payment) {
       return res.status(404).json({ error: { message: 'Payment not found' } });
     }
@@ -103,7 +103,7 @@ router.get('/verify/:reference', requireUserAuth, async (req, res) => {
 });
 
 /** Webhook handler — mount with express.raw() */
-function paystackWebhookHandler(req, res) {
+async function paystackWebhookHandler(req, res) {
   try {
     const signature = req.get('x-paystack-signature');
     const rawBody = req.body;
@@ -120,7 +120,7 @@ function paystackWebhookHandler(req, res) {
       if (reference && String(reference).startsWith('HV_')) {
         try {
           const { completeHomeVisitPayment } = require('../services/homeVisits');
-          const result = completeHomeVisitPayment(reference, event.data);
+          const result = await completeHomeVisitPayment(reference, event.data);
           console.log(`Paystack webhook: home visit ${result.visit?.reference_code} paid (ref ${reference})`);
         } catch (hvErr) {
           console.error(`Paystack webhook home visit failed ref=${reference}:`, hvErr.message);
@@ -128,7 +128,7 @@ function paystackWebhookHandler(req, res) {
       } else if (reference) {
         const { completePayment } = require('../services/payments');
         try {
-          const result = completePayment(reference, event.data);
+          const result = await completePayment(reference, event.data);
           console.log(
             `Paystack webhook credited ${result.points} pts (ref ${reference}, alreadyCompleted=${result.alreadyCompleted})`
           );

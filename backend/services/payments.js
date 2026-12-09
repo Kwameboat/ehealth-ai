@@ -1,35 +1,26 @@
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
+const { db } = require('../db');
 const { creditPoints } = require('./points');
 const { verifyTransaction } = require('./paystack');
 
-function getActivePackages() {
-  return getDb()
-    .prepare(
-      `SELECT id, name, points, amount_kobo, currency, description
-       FROM point_packages WHERE is_active = 1 ORDER BY sort_order ASC, amount_kobo ASC`
-    )
-    .all();
+async function getActivePackages() {
+  return await db.all(`SELECT id, name, points, amount_kobo, currency, description
+       FROM point_packages WHERE is_active = 1 ORDER BY sort_order ASC, amount_kobo ASC`);
 }
 
-function getPackageById(id) {
-  return getDb()
-    .prepare('SELECT * FROM point_packages WHERE id = ? AND is_active = 1')
-    .get(id);
+async function getPackageById(id) {
+  return await db.get('SELECT * FROM point_packages WHERE id = ? AND is_active = 1', id);
 }
 
-function createPendingPayment(userId, pkg, reference) {
+async function createPendingPayment(userId, pkg, reference) {
   const id = uuid();
-  getDb()
-    .prepare(
-      `INSERT INTO payments (id, user_id, package_id, paystack_reference, amount_kobo, currency, points_to_credit, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
-    )
-    .run(id, userId, pkg.id, reference, pkg.amount_kobo, pkg.currency || 'NGN', pkg.points, now());
+  await db.run(`INSERT INTO payments (id, user_id, package_id, paystack_reference, amount_kobo, currency, points_to_credit, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`, id, userId, pkg.id, reference, pkg.amount_kobo, pkg.currency || 'NGN', pkg.points, now());
   return id;
 }
 
-function getPaymentByReference(reference) {
-  return getDb().prepare('SELECT * FROM payments WHERE paystack_reference = ?').get(reference);
+async function getPaymentByReference(reference) {
+  return await db.get('SELECT * FROM payments WHERE paystack_reference = ?', reference);
 }
 
 function isPaystackSuccess(paystackData) {
@@ -42,8 +33,8 @@ function paystackPaidAmount(paystackData) {
   return Number.isFinite(amount) ? amount : 0;
 }
 
-function completePayment(reference, paystackData) {
-  const payment = getPaymentByReference(reference);
+async function completePayment(reference, paystackData) {
+  const payment = await getPaymentByReference(reference);
   if (!payment) {
     const err = new Error('Payment record not found');
     err.status = 404;
@@ -51,14 +42,12 @@ function completePayment(reference, paystackData) {
   }
 
   if (payment.status === 'success') {
-    const user = getDb().prepare('SELECT points_balance FROM users WHERE id = ?').get(payment.user_id);
+    const user = await db.get('SELECT points_balance FROM users WHERE id = ?', payment.user_id);
     return { alreadyCompleted: true, balance: user?.points_balance ?? 0, points: payment.points_to_credit };
   }
 
   if (!isPaystackSuccess(paystackData)) {
-    getDb()
-      .prepare(`UPDATE payments SET status = 'failed', paystack_response = ?, completed_at = ? WHERE paystack_reference = ?`)
-      .run(JSON.stringify(paystackData), now(), reference);
+    await db.run(`UPDATE payments SET status = 'failed', paystack_response = ?, completed_at = ? WHERE paystack_reference = ?`, JSON.stringify(paystackData), now(), reference);
     const err = new Error('Payment was not successful');
     err.status = 400;
     throw err;
@@ -71,18 +60,25 @@ function completePayment(reference, paystackData) {
     throw err;
   }
 
-  const result = creditPoints(
-    payment.user_id,
-    payment.points_to_credit,
-    'purchase',
-    `Paystack purchase: ${reference}`
-  );
-
-  getDb()
-    .prepare(
-      `UPDATE payments SET status = 'success', paystack_response = ?, completed_at = ? WHERE paystack_reference = ?`
-    )
-    .run(JSON.stringify(paystackData), now(), reference);
+  // Claim the payment first, in one statement: when Paystack's webhook and the app's
+  // verify call arrive together, only one of them credits the points.
+  const claim = await db.run(`UPDATE payments SET status = 'success', paystack_response = ?, completed_at = ? WHERE paystack_reference = ? AND status <> 'success'`, JSON.stringify(paystackData), now(), reference);
+  if (!claim.changes) {
+    const user = await db.get('SELECT points_balance FROM users WHERE id = ?', payment.user_id);
+    return { alreadyCompleted: true, balance: user?.points_balance ?? 0, points: payment.points_to_credit };
+  }
+  let result;
+  try {
+    result = await creditPoints(
+      payment.user_id,
+      payment.points_to_credit,
+      'purchase',
+      `Paystack purchase: ${reference}`
+    );
+  } catch (err) {
+    await db.run(`UPDATE payments SET status = 'pending', completed_at = NULL WHERE paystack_reference = ?`, reference);
+    throw err;
+  }
 
   return {
     alreadyCompleted: false,
@@ -93,7 +89,7 @@ function completePayment(reference, paystackData) {
 
 async function verifyAndComplete(reference) {
   const paystackData = await verifyTransaction(reference);
-  return completePayment(reference, paystackData);
+  return await completePayment(reference, paystackData);
 }
 
 module.exports = {

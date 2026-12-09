@@ -1,5 +1,6 @@
 const express = require('express');
-const { getDb, uuid, now } = require('../db/init');
+const { db } = require('../db');
+const { uuid, now } = require('../db/init');
 const { requireUserAuth } = require('../middleware/userAuth');
 const { deductPoints, PointsError } = require('../services/points');
 
@@ -27,22 +28,16 @@ function buildVideoUrl(doctor, consultationId) {
   return `${JITSI_BASE}/${slug}-${consultationId.slice(0, 8)}`;
 }
 
-router.get('/doctors', requireUserAuth, (req, res) => {
-  const rows = getDb()
-    .prepare(`SELECT * FROM doctors WHERE is_active = 1 ORDER BY sort_order, full_name`)
-    .all();
+router.get('/doctors', requireUserAuth, async (req, res) => {
+  const rows = await db.all(`SELECT * FROM doctors WHERE is_active = 1 ORDER BY sort_order, full_name`);
   res.json({ doctors: rows.map(mapDoctor) });
 });
 
-router.get('/doctors/:id', requireUserAuth, (req, res) => {
-  const row = getDb().prepare(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`).get(req.params.id);
+router.get('/doctors/:id', requireUserAuth, async (req, res) => {
+  const row = await db.get(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`, req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Doctor not found' } });
-  const availability = getDb()
-    .prepare(
-      `SELECT id, day_of_week, start_time, end_time FROM doctor_availability
-       WHERE doctor_id = ? AND is_active = 1 ORDER BY day_of_week, start_time`
-    )
-    .all(req.params.id);
+  const availability = await db.all(`SELECT id, day_of_week, start_time, end_time FROM doctor_availability
+       WHERE doctor_id = ? AND is_active = 1 ORDER BY day_of_week, start_time`, req.params.id);
   res.json({
     doctor: mapDoctor(row),
     availability: availability.map((a) => ({
@@ -54,24 +49,16 @@ router.get('/doctors/:id', requireUserAuth, (req, res) => {
   });
 });
 
-router.get('/doctors/:id/slots', requireUserAuth, (req, res) => {
-  const doctor = getDb().prepare(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`).get(req.params.id);
+router.get('/doctors/:id/slots', requireUserAuth, async (req, res) => {
+  const doctor = await db.get(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`, req.params.id);
   if (!doctor) return res.status(404).json({ error: { message: 'Doctor not found' } });
 
   const dateStr = req.query.date || new Date().toISOString().slice(0, 10);
   const dayOfWeek = new Date(`${dateStr}T12:00:00`).getDay();
-  const avail = getDb()
-    .prepare(
-      `SELECT * FROM doctor_availability WHERE doctor_id = ? AND day_of_week = ? AND is_active = 1`
-    )
-    .all(req.params.id, dayOfWeek);
+  const avail = await db.all(`SELECT * FROM doctor_availability WHERE doctor_id = ? AND day_of_week = ? AND is_active = 1`, req.params.id, dayOfWeek);
 
-  const booked = getDb()
-    .prepare(
-      `SELECT scheduled_at FROM consultations
-       WHERE doctor_id = ? AND date(scheduled_at) = date(?) AND status IN ('pending', 'confirmed')`
-    )
-    .all(req.params.id, dateStr);
+  const booked = await db.all(`SELECT scheduled_at FROM consultations
+       WHERE doctor_id = ? AND date(scheduled_at) = date(?) AND status IN ('pending', 'confirmed')`, req.params.id, dateStr);
 
   const bookedSet = new Set(booked.map((b) => b.scheduled_at));
   const duration = doctor.slot_duration_min || 30;
@@ -97,35 +84,26 @@ router.get('/doctors/:id/slots', requireUserAuth, (req, res) => {
   res.json({ date: dateStr, slots, durationMin: duration });
 });
 
-router.post('/consultations/book', requireUserAuth, (req, res) => {
+router.post('/consultations/book', requireUserAuth, async (req, res) => {
   try {
     const { doctorId, scheduledAt, chiefComplaint } = req.body || {};
     if (!doctorId || !scheduledAt) {
       return res.status(400).json({ error: { message: 'doctorId and scheduledAt required' } });
     }
-    const doctor = getDb().prepare(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`).get(doctorId);
+    const doctor = await db.get(`SELECT * FROM doctors WHERE id = ? AND is_active = 1`, doctorId);
     if (!doctor) return res.status(404).json({ error: { message: 'Doctor not found' } });
 
-    const conflict = getDb()
-      .prepare(
-        `SELECT id FROM consultations WHERE doctor_id = ? AND scheduled_at = ? AND status IN ('pending', 'confirmed')`
-      )
-      .get(doctorId, scheduledAt);
+    const conflict = await db.get(`SELECT id FROM consultations WHERE doctor_id = ? AND scheduled_at = ? AND status IN ('pending', 'confirmed')`, doctorId, scheduledAt);
     if (conflict) return res.status(409).json({ error: { message: 'Slot already booked' } });
 
-    const deduction = deductPoints(req.userId, 'video_consultation');
+    const deduction = await deductPoints(req.userId, 'video_consultation');
     const id = uuid();
     const ts = now();
     const videoUrl = buildVideoUrl(doctor, id);
 
-    getDb()
-      .prepare(
-        `INSERT INTO consultations
+    await db.run(`INSERT INTO consultations
          (id, user_id, doctor_id, scheduled_at, duration_min, status, chief_complaint, video_url, meeting_id, points_charged, amount_kobo, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        id,
+         VALUES (?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?)`, id,
         req.userId,
         doctorId,
         scheduledAt,
@@ -136,10 +114,9 @@ router.post('/consultations/book', requireUserAuth, (req, res) => {
         deduction.charged,
         doctor.consultation_fee_kobo,
         ts,
-        ts
-      );
+        ts);
 
-    const consultation = getDb().prepare(`SELECT * FROM consultations WHERE id = ?`).get(id);
+    const consultation = await db.get(`SELECT * FROM consultations WHERE id = ?`, id);
     res.status(201).json({
       consultation: mapConsultation(consultation, doctor),
       points: { charged: deduction.charged, balance: deduction.balance },
@@ -152,16 +129,12 @@ router.post('/consultations/book', requireUserAuth, (req, res) => {
   }
 });
 
-router.get('/consultations/mine', requireUserAuth, (req, res) => {
-  const rows = getDb()
-    .prepare(
-      `SELECT c.*, d.full_name, d.specialty, d.photo_url
+router.get('/consultations/mine', requireUserAuth, async (req, res) => {
+  const rows = await db.all(`SELECT c.*, d.full_name, d.specialty, d.photo_url
        FROM consultations c
        JOIN doctors d ON d.id = c.doctor_id
        WHERE c.user_id = ?
-       ORDER BY c.scheduled_at DESC LIMIT 50`
-    )
-    .all(req.userId);
+       ORDER BY c.scheduled_at DESC LIMIT 50`, req.userId);
   res.json({
     consultations: rows.map((r) => ({
       ...mapConsultation(r, { full_name: r.full_name, specialty: r.specialty, photo_url: r.photo_url }),
@@ -169,17 +142,13 @@ router.get('/consultations/mine', requireUserAuth, (req, res) => {
   });
 });
 
-router.post('/consultations/:id/cancel', requireUserAuth, (req, res) => {
-  const row = getDb()
-    .prepare(`SELECT * FROM consultations WHERE id = ? AND user_id = ?`)
-    .get(req.params.id, req.userId);
+router.post('/consultations/:id/cancel', requireUserAuth, async (req, res) => {
+  const row = await db.get(`SELECT * FROM consultations WHERE id = ? AND user_id = ?`, req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: { message: 'Consultation not found' } });
   if (row.status === 'completed' || row.status === 'cancelled') {
     return res.status(400).json({ error: { message: 'Cannot cancel this consultation' } });
   }
-  getDb()
-    .prepare(`UPDATE consultations SET status = 'cancelled', updated_at = ? WHERE id = ?`)
-    .run(now(), req.params.id);
+  await db.run(`UPDATE consultations SET status = 'cancelled', updated_at = ? WHERE id = ?`, now(), req.params.id);
   res.json({ success: true });
 });
 

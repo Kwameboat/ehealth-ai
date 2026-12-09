@@ -1,4 +1,5 @@
-const { getDb, uuid, now } = require('../db/init');
+const { uuid, now } = require('../db/init');
+const { db } = require('../db');
 const { getSetting } = require('./settings');
 const { callGemini, resolveChatFeatureKey } = require('./gemini');
 const { parseBloodPressure } = require('./healthAssistant');
@@ -241,12 +242,8 @@ async function smartChat(userId, history = [], userText = '', attachment = null,
   if (intent === 'bp_log') {
     const parsed = parseBloodPressure(text);
     if (parsed) {
-      getDb()
-        .prepare(
-          `INSERT INTO health_tracker_logs (id, user_id, profile_id, tracker_type, value_text, value_numeric, created_at)
-           VALUES (?, ?, NULL, 'blood_pressure', ?, ?, ?)`
-        )
-        .run(uuid(), userId, parsed.valueText, parsed.systolic, now());
+      await db.run(`INSERT INTO health_tracker_logs (id, user_id, profile_id, tracker_type, value_text, value_numeric, created_at)
+           VALUES (?, ?, NULL, 'blood_pressure', ?, ?, ?)`, uuid(), userId, parsed.valueText, parsed.systolic, now());
       bpNote = `(Saved ${parsed.valueText} to the BP tracker.) `;
     }
   }

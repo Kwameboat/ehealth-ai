@@ -11,24 +11,24 @@ const facilities_1 = require("./features/facilities");
 async function handleButtonOrListReply(deps, config, phone, userId, buttonId, apiKey) {
     const [action, id] = buttonId.includes(':') ? buttonId.split(':') : [buttonId, ''];
     if (action === 'reminder_taken' && id) {
-        if ((0, medication_1.markReminderTaken)(deps, id, userId)) {
+        if ((await (0, medication_1.markReminderTaken)(deps, id, userId))) {
             await (0, evolution_1.sendTextMessage)(config, phone, '✅ Great job! Marked as taken.');
         }
         return true;
     }
     if (action === 'reminder_snooze' && id) {
-        if ((0, medication_1.snoozeReminder)(deps, id, userId, 30)) {
+        if ((await (0, medication_1.snoozeReminder)(deps, id, userId, 30))) {
             await (0, evolution_1.sendTextMessage)(config, phone, '⏳ Snoozed 30 minutes.');
         }
         return true;
     }
     if (action === 'reminder_setup_yes' && id) {
-        const reminderId = (0, medication_1.activateReminderFromSession)(deps, id, userId);
+        const reminderId = (await (0, medication_1.activateReminderFromSession)(deps, id, userId));
         await (0, evolution_1.sendTextMessage)(config, phone, reminderId ? '✅ Reminders on! You\'ll get Taken/Snooze buttons.' : 'Could not activate reminder.');
         return true;
     }
     if (action === 'reminder_setup_no' && id) {
-        (0, sessionStore_1.deleteSession)(deps, id);
+        (await (0, sessionStore_1.deleteSession)(deps, id));
         await (0, evolution_1.sendTextMessage)(config, phone, 'OK — say "remind me" anytime.');
         return true;
     }
@@ -38,18 +38,18 @@ async function handleButtonOrListReply(deps, config, phone, userId, buttonId, ap
         return true;
     }
     if (action === 'delivery_no' && id) {
-        (0, sessionStore_1.deleteSession)(deps, id);
+        (await (0, sessionStore_1.deleteSession)(deps, id));
         await (0, evolution_1.sendTextMessage)(config, phone, 'OK. Share location to find a pharmacy.');
         return true;
     }
     if (action === 'lab_explain' && id) {
-        const session = (0, sessionStore_1.getSession)(deps, id);
+        const session = (await (0, sessionStore_1.getSession)(deps, id));
         const reply = await (0, healthFeatures_1.handleLabExplain)(apiKey, String(session?.payload?.summary || ''));
         await (0, evolution_1.sendTextMessage)(config, phone, reply);
         return true;
     }
     if (action === 'lab_find_doctor' && id) {
-        (0, sessionStore_1.deleteSession)(deps, id);
+        (await (0, sessionStore_1.deleteSession)(deps, id));
         await (0, evolution_1.sendTextMessage)(config, phone, 'Share your location 📍 to find nearby clinics.');
         return true;
     }

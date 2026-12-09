@@ -9,12 +9,25 @@ services:
         EXPO_PUBLIC_SITE_URL: ${EXPO_PUBLIC_SITE_URL:-https://www.ehealthaigh.com}
         EXPO_PUBLIC_GOOGLE_SITE_VERIFICATION: ${EXPO_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     expose:
       - "3000"
     environment:
       - SERVICE_FQDN_EHEALTH_3000
       - NODE_ENV=production
       - PORT=3000
+      # PostgreSQL below. On its first start the app copies everything from the old SQLite
+      # file in the ehealth-data volume (the file itself is left as it was).
+      - DATABASE_URL=postgres://ehealth:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/ehealth
+      - PG_POOL_MAX=${PG_POOL_MAX:-15}
+      # Password reset codes by SMS: Arkesel or Hubtel (see COOLIFY.md).
+      - SMS_PROVIDER=${SMS_PROVIDER:-}
+      - SMS_SENDER_ID=${SMS_SENDER_ID:-eHealthAI}
+      - ARKESEL_API_KEY=${ARKESEL_API_KEY:-}
+      - HUBTEL_CLIENT_ID=${HUBTEL_CLIENT_ID:-}
+      - HUBTEL_CLIENT_SECRET=${HUBTEL_CLIENT_SECRET:-}
       - PUBLIC_APP_URL=${PUBLIC_APP_URL:-}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - APP_API_SECRET=${APP_API_SECRET:?set APP_API_SECRET}
@@ -44,5 +57,24 @@ services:
       retries: 3
       start_period: 60s
 
+  # The database. Coolify makes SERVICE_PASSWORD_POSTGRES by itself (a long random password);
+  # for docker compose on your own machine, set it in a .env file. Not reachable from outside.
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=ehealth
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=ehealth
+    volumes:
+      - ehealth-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ehealth -d ehealth"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
 volumes:
   ehealth-data:
+  ehealth-postgres:

@@ -13,10 +13,10 @@ function fail(res, e) {
   res.status(e.status || 500).json({ error: { message: e.message || 'Request failed' } });
 }
 
-router.get('/services', (req, res) => {
+router.get('/services', async (req, res) => {
   try {
     res.json({
-      services: hv.listActiveServices(),
+      services: await hv.listActiveServices(),
       timeWindows: Object.entries(hv.TIME_WINDOWS).map(([id, label]) => ({ id, label })),
       onlinePayment: paystackConfigured(),
       today: hv.todayIso(),
@@ -26,9 +26,9 @@ router.get('/services', (req, res) => {
   }
 });
 
-router.get('/mine', (req, res) => {
+router.get('/mine', async (req, res) => {
   try {
-    res.json({ visits: hv.listUserVisits(req.userId).map(hv.mapVisitForUser) });
+    res.json({ visits: (await hv.listUserVisits(req.userId)).map(hv.mapVisitForUser) });
   } catch (e) {
     fail(res, e);
   }
@@ -37,7 +37,7 @@ router.get('/mine', (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const wantsOnline = req.body?.paymentMethod === 'paystack' && paystackConfigured();
-    const visit = hv.createVisit(req.userId, { ...req.body, paymentMethod: wantsOnline ? 'paystack' : 'pay_on_visit' });
+    const visit = await hv.createVisit(req.userId, { ...req.body, paymentMethod: wantsOnline ? 'paystack' : 'pay_on_visit' });
     let payment = null;
     if (wantsOnline && visit.amount_kobo > 0) {
       try {
@@ -47,15 +47,15 @@ router.post('/', async (req, res) => {
         payment = { error: payErr.message };
       }
     }
-    res.status(201).json({ visit: hv.mapVisitForUser(hv.getVisit(visit.id)), payment });
+    res.status(201).json({ visit: hv.mapVisitForUser(await hv.getVisit(visit.id)), payment });
   } catch (e) {
     fail(res, e);
   }
 });
 
-router.post('/:id/cancel', (req, res) => {
+router.post('/:id/cancel', async (req, res) => {
   try {
-    const visit = hv.cancelVisitByUser(req.userId, req.params.id, req.body?.reason);
+    const visit = await hv.cancelVisitByUser(req.userId, req.params.id, req.body?.reason);
     res.json({ visit: hv.mapVisitForUser(visit) });
   } catch (e) {
     fail(res, e);

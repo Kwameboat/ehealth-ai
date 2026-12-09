@@ -732,6 +732,7 @@ function privacyDetailHtml(user) {
       <div>${status}</div>
       <p class="muted" style="font-size:0.78rem;margin-top:6px">Optional: ${optional.length ? escapeHtml(optional.join(', ')) : 'none'}</p>
       ${canManage ? `<div class="pv-detail-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="pv-reset-code-btn">Password reset code</button>
         <button type="button" class="btn btn-ghost btn-sm" id="pv-export-btn">Download their data</button>
         <button type="button" class="btn btn-ghost btn-sm pv-danger" id="pv-delete-btn">Delete account &amp; data</button>
       </div>` : ''}
@@ -739,6 +740,36 @@ function privacyDetailHtml(user) {
 }
 
 function bindPrivacyDetail(user) {
+  document.getElementById('pv-reset-code-btn')?.addEventListener('click', () => {
+    openModal(
+      'Give a password reset code?',
+      `<p>For a patient who forgot their password and cannot get the code by text message.</p>
+       <p><strong>First check it is really ${escapeHtml(user.fullName || user.email)}</strong>: call the phone number on
+        the account, or ask for details only they know. Never give a code to someone who only says who they are.</p>
+       <p class="muted" style="font-size:0.82rem">The code works once, for 24 hours. In the app they tap
+        <em>Forgot password?</em> → <em>I already have a code</em>.</p>
+       <div id="pv-code-out"></div>
+       <p class="error-msg hidden" id="pv-code-err"></p>`,
+      async () => {
+        const out = document.getElementById('pv-code-out');
+        const err = document.getElementById('pv-code-err');
+        if (out.dataset.done) return closeModal();
+        try {
+          const r = await api(`/users/${user.id}/password-reset-code`, { method: 'POST' });
+          out.dataset.done = '1';
+          out.innerHTML = `<div class="reset-code-box"><div class="reset-code">${escapeHtml(r.code)}</div>
+            <p class="muted" style="font-size:0.82rem">Sign in with: <strong>${escapeHtml(r.signInWith || '')}</strong> · valid ${r.expiresInHours} hours, one use.
+            Read it out; do not send it to a number that is not on the account.</p></div>`;
+          err.classList.add('hidden');
+          document.getElementById('modal-confirm').textContent = 'Done';
+        } catch (e2) {
+          err.textContent = e2.message || 'Could not make a code';
+          err.classList.remove('hidden');
+        }
+      },
+      'Make code'
+    );
+  });
   document.getElementById('pv-export-btn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;

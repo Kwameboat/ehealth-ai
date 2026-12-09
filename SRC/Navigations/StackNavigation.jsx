@@ -28,6 +28,7 @@ import NotificationsScreen from '../Screen/NotificationsScreen';
 import JointMusclePainScreen from '../Screen/JointMusclePainScreen';
 import AccountScreen from '../Screen/AccountScreen';
 import AuthScreen from '../Screen/AuthScreen';
+import ForgotPasswordScreen from '../Screen/ForgotPasswordScreen';
 import PrivacyConsentScreen from '../Screen/PrivacyConsentScreen';
 import PrivacyDataScreen from '../Screen/PrivacyDataScreen';
 import BuyPointsScreen from '../Screen/BuyPointsScreen';
@@ -106,6 +107,7 @@ const StackNavigation = () => {
       {/* Onboarding Screen - Only shown if hasn't been seen */}
       <Stack.Screen name="Onboarding" component={OnboardingScreen} />
       <Stack.Screen name="Auth" component={AuthScreen} />
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="Account" component={AccountScreen} />
       <Stack.Screen name="PrivacyData" component={PrivacyDataScreen} />
       <Stack.Screen name="BuyPoints" component={BuyPointsScreen} />
