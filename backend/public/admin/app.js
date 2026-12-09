@@ -1225,13 +1225,13 @@ async function loadDoctors() {
       <div class="page-header-row">
         <div>
           <h2 class="page-heading">Doctor Management</h2>
-          <p class="muted">Add doctors for video consultation booking in the PWA</p>
+          <p class="muted">Patients book doctors here and meet them by video inside the app. Give each doctor an app login so they can start the call.</p>
         </div>
         <button type="button" class="btn btn-primary" id="doc-add-btn">Add doctor</button>
       </div>
       <div class="table-wrap" style="margin-bottom:24px">
         <table class="data-table">
-          <thead><tr><th>Name</th><th>Specialty</th><th>Hospital</th><th>Points</th><th>Active</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Specialty</th><th>Hospital</th><th>Points</th><th>App login</th><th>Active</th><th></th></tr></thead>
           <tbody>
             ${doctors.map((d) => `
               <tr>
@@ -1239,20 +1239,22 @@ async function loadDoctors() {
                 <td>${escapeHtml(d.specialty)}</td>
                 <td>${escapeHtml(d.hospitalAffiliation || '—')}</td>
                 <td>${d.pointsCost}</td>
+                <td>${d.hasLogin ? `<span class="pill pill-stable">Yes</span><br><span class="muted">${escapeHtml(d.loginEmail || '')}</span>` : '<span class="pill pill-warn">No login</span>'}</td>
                 <td>${d.isActive ? '✓' : '—'}</td>
                 <td>
                   <button type="button" class="panel-link doc-edit" data-id="${d.id}">Edit</button>
+                  <button type="button" class="panel-link doc-login" data-id="${d.id}">${d.hasLogin ? 'Reset login' : 'Set app login'}</button>
                   ${d.isActive ? `<button type="button" class="panel-link doc-del" data-id="${d.id}">Deactivate</button>` : ''}
                 </td>
               </tr>
-            `).join('') || '<tr><td colspan="6">No doctors — click Add doctor</td></tr>'}
+            `).join('') || '<tr><td colspan="7">No doctors — click Add doctor</td></tr>'}
           </tbody>
         </table>
       </div>
       <h3 style="margin-bottom:12px">Recent consultations</h3>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>When</th><th>Patient</th><th>Doctor</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>When</th><th>Patient</th><th>Doctor</th><th>Status</th><th>Video call</th><th>Actions</th></tr></thead>
           <tbody>
             ${consultations.slice(0, 20).map((c) => `
               <tr>
@@ -1260,14 +1262,15 @@ async function loadDoctors() {
                 <td>${escapeHtml(c.patient_name || c.email || '—')}</td>
                 <td>${escapeHtml(c.doctor_name || '—')}</td>
                 <td>${escapeHtml(c.status || '—')}</td>
+                <td>${c.call_started_at ? `Started ${escapeHtml(String(c.call_started_at).slice(11, 16))}` : '—'}</td>
                 <td>
-                  ${c.status === 'pending' || c.status === 'scheduled' ? `
+                  ${['pending', 'confirmed', 'scheduled'].includes(c.status) ? `
                     <button type="button" class="panel-link consult-done" data-id="${c.id}">Complete</button>
                     <button type="button" class="panel-link consult-cancel" data-id="${c.id}">Cancel</button>
                   ` : '—'}
                 </td>
               </tr>
-            `).join('') || '<tr><td colspan="5">No bookings yet</td></tr>'}
+            `).join('') || '<tr><td colspan="6">No bookings yet</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -1279,8 +1282,6 @@ async function loadDoctors() {
         <label class="field-label">Specialty<input id="doc-spec" placeholder="General Practice" /></label>
         <label class="field-label">Hospital<input id="doc-hospital" /></label>
         <label class="field-label">Bio<textarea id="doc-bio" rows="3"></textarea></label>
-        <label class="field-label">Video room slug<input id="doc-slug" placeholder="ehealth-consult" /></label>
-        <label class="field-label">Custom meet URL (optional)<input id="doc-meet" placeholder="https://meet.jit.si/..." /></label>
         <label class="field-label">Points cost<input id="doc-points" type="number" value="15" /></label>
         <label class="field-label">Fee (pesewas/kobo)<input id="doc-fee" type="number" value="5000" /></label>
       `, async () => {
@@ -1291,8 +1292,6 @@ async function loadDoctors() {
             specialty: document.getElementById('doc-spec').value.trim(),
             hospitalAffiliation: document.getElementById('doc-hospital').value.trim() || undefined,
             bio: document.getElementById('doc-bio').value.trim() || undefined,
-            videoRoomSlug: document.getElementById('doc-slug').value.trim() || undefined,
-            meetUrl: document.getElementById('doc-meet').value.trim() || undefined,
             pointsCost: Number(document.getElementById('doc-points').value) || 15,
             consultationFeeKobo: Number(document.getElementById('doc-fee').value) || 5000,
           }),
@@ -1312,7 +1311,6 @@ async function loadDoctors() {
           <label class="field-label">Specialty<input id="doc-spec" value="${escapeHtml(d.specialty)}" /></label>
           <label class="field-label">Hospital<input id="doc-hospital" value="${escapeHtml(d.hospitalAffiliation || '')}" /></label>
           <label class="field-label">Bio<textarea id="doc-bio" rows="3">${escapeHtml(d.bio || '')}</textarea></label>
-          <label class="field-label">Meet URL<input id="doc-meet" value="${escapeHtml(d.meetUrl || '')}" /></label>
           <label class="field-label">Points cost<input id="doc-points" type="number" value="${d.pointsCost}" /></label>
         `, async () => {
           await api(`/doctors/${id}`, {
@@ -1322,12 +1320,47 @@ async function loadDoctors() {
               specialty: document.getElementById('doc-spec').value.trim(),
               hospitalAffiliation: document.getElementById('doc-hospital').value.trim() || undefined,
               bio: document.getElementById('doc-bio').value.trim() || undefined,
-              meetUrl: document.getElementById('doc-meet').value.trim() || undefined,
               pointsCost: Number(document.getElementById('doc-points').value) || 15,
             }),
           });
           closeModal();
           loadDoctors();
+        });
+      });
+    });
+
+    el.querySelectorAll('.doc-login').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = doctors.find((x) => x.id === btn.dataset.id);
+        if (!d) return;
+        openModal(`${d.hasLogin ? 'Reset' : 'Create'} app login — ${d.fullName}`, `
+          <p class="muted" style="font-size:0.85rem;margin-bottom:12px">The doctor signs in on the normal eHealth AI login screen (app or website) with these details and goes straight to their dashboard: booked patients, and a Start video call button for each appointment.</p>
+          <label class="field-label">Login email<input id="doc-login-email" type="email" value="${escapeHtml(d.loginEmail || '')}" /></label>
+          <label class="field-label">${d.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="doc-login-pass" type="text" autocomplete="off" /></label>
+          <button type="button" class="btn btn-ghost btn-sm" id="doc-gen">Generate password</button>
+          <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). Resetting it signs the doctor out on other devices.</p>
+        `, async () => {
+          try {
+            const email = document.getElementById('doc-login-email').value.trim();
+            const password = document.getElementById('doc-login-pass').value;
+            await api(`/doctors/${d.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
+            closeModal();
+            alert(password ? `Login saved.
+
+Email: ${email}
+Password: ${password}
+
+Share these with ${d.fullName}.` : 'Login email updated.');
+            loadDoctors();
+          } catch (err) {
+            alert(err.message);
+          }
+        }, 'Save login');
+        document.getElementById('doc-gen')?.addEventListener('click', () => {
+          const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+          const arr = new Uint32Array(10);
+          crypto.getRandomValues(arr);
+          document.getElementById('doc-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
         });
       });
     });

@@ -51,9 +51,9 @@ const AuthScreen = () => {
         signedIn = await register(email.trim(), password, fullName.trim() || undefined, phone.trim());
       }
       // New patients see the privacy notice first (the app shows it in place of the screens).
-      if (signedIn?.consentRequired && signedIn?.role !== 'provider') return;
+      if (signedIn?.consentRequired && !['provider', 'doctor'].includes(signedIn?.role)) return;
       // Health professionals go straight to their dashboard; patients to the normal home.
-      resetToRoute(navigation, signedIn?.role === 'provider' ? 'ProviderDashboard' : 'MedicalHome');
+      resetToRoute(navigation, { provider: 'ProviderDashboard', doctor: 'DoctorDashboard' }[signedIn?.role] || 'MedicalHome');
     } catch (e) {
       setError(e.message || 'Something went wrong');
     } finally {

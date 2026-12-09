@@ -407,6 +407,19 @@ async function migrateDoctorsAndConsultations() {
     CREATE INDEX IF NOT EXISTS idx_consultations_doctor ON consultations(doctor_id);
     CREATE INDEX IF NOT EXISTS idx_consultations_scheduled ON consultations(scheduled_at);
   `);
+  // App login for doctors (links a doctor to a users row) and in-app video call times.
+  for (const sql of [
+    `ALTER TABLE doctors ADD COLUMN user_id TEXT`,
+    `ALTER TABLE consultations ADD COLUMN call_started_at TEXT`,
+    `ALTER TABLE consultations ADD COLUMN call_ended_at TEXT`,
+  ]) {
+    try {
+      await db.exec(sql);
+    } catch {
+      /* column exists */
+    }
+  }
+  await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_doctors_user ON doctors(user_id) WHERE user_id IS NOT NULL`);
 }
 
 async function migrateUserBroadcasts() {

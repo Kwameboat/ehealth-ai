@@ -1,9 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -15,7 +14,22 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import HealthFeatureLayout from '../Components/HealthFeatureLayout';
 import { useMedTheme } from '../hooks/useMedTheme';
-import { bookConsultation, cancelConsultation, fetchDoctorSlots, fetchDoctors, fetchMyConsultations } from '../services/consultationApi';
+import {
+  bookConsultation,
+  cancelConsultation,
+  fetchDoctorSlots,
+  fetchDoctors,
+  fetchMyConsultations,
+  joinConsultationCall,
+} from '../services/consultationApi';
+
+const ACTIVE = ['pending', 'confirmed', 'scheduled'];
+
+function opensInLabel(iso) {
+  const mins = Math.ceil((new Date(iso).getTime() - Date.now()) / 60000);
+  if (mins >= 120) return `Video room opens in ${Math.round(mins / 60)} h`;
+  return `Video room opens in ${Math.max(mins, 1)} min`;
+}
 
 export default function DoctorConsultScreen({ navigation }) {
   const med = useMedTheme();
@@ -28,8 +42,17 @@ export default function DoctorConsultScreen({ navigation }) {
   const [complaint, setComplaint] = useState('');
   const [busy, setBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [joiningId, setJoiningId] = useState(null);
+  const [, setTick] = useState(0);
+
+  // Re-check every 30 s so the Join button appears when the video room opens.
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = useCallback(async () => {
+    setJoiningId(null);
     try {
       const [d, c] = await Promise.all([fetchDoctors(), fetchMyConsultations()]);
       setDoctors(d.doctors || []);
@@ -67,7 +90,11 @@ export default function DoctorConsultScreen({ navigation }) {
       });
       setModalOpen(false);
       setComplaint('');
-      Alert.alert('Booked', `Video call scheduled. ${res.points?.charged ? `Points used: ${res.points.charged}` : ''}`);
+      Alert.alert(
+        'Booked',
+        `Your video call is booked. At the appointment time, open My bookings and tap Join video call. ${res.points?.charged ? `Points used: ${res.points.charged}` : ''}`
+      );
+      setTab('mine');
       load();
     } catch (e) {
       Alert.alert('Booking failed', e.message);
@@ -76,9 +103,14 @@ export default function DoctorConsultScreen({ navigation }) {
     }
   };
 
-  const joinCall = (url) => {
-    if (url) Linking.openURL(url);
-    else Alert.alert('No video link', 'Contact support if this persists.');
+  const joinCall = async (item) => {
+    setJoiningId(item.id);
+    try {
+      await joinConsultationCall(item.id);
+    } catch (e) {
+      Alert.alert("Can't join yet", e.message);
+      setJoiningId(null);
+    }
   };
 
   return (
@@ -122,12 +154,18 @@ export default function DoctorConsultScreen({ navigation }) {
               <Text style={styles.meta}>{new Date(item.scheduledAt).toLocaleString()} · {item.status}</Text>
               {item.chiefComplaint ? <Text style={styles.bio}>{item.chiefComplaint}</Text> : null}
               <View style={styles.actions}>
-                {(item.status === 'confirmed' || item.status === 'pending') && item.videoUrl ? (
-                  <TouchableOpacity style={styles.btn} onPress={() => joinCall(item.videoUrl)}>
-                    <Text style={styles.btnText}>Join video</Text>
-                  </TouchableOpacity>
+                {ACTIVE.includes(item.status) && item.callOpensAt ? (
+                  Date.now() < new Date(item.callOpensAt).getTime() ? (
+                    <Text style={styles.meta}>{opensInLabel(item.callOpensAt)}</Text>
+                  ) : Date.now() <= new Date(item.callClosesAt).getTime() ? (
+                    <TouchableOpacity style={styles.btn} onPress={() => joinCall(item)} disabled={joiningId === item.id}>
+                      <Text style={styles.btnText}>{joiningId === item.id ? 'Opening…' : 'Join video call'}</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <Text style={styles.meta}>The time for this call has passed</Text>
+                  )
                 ) : null}
-                {item.status === 'confirmed' || item.status === 'pending' ? (
+                {ACTIVE.includes(item.status) && Date.now() < new Date(item.scheduledAt).getTime() ? (
                   <TouchableOpacity onPress={() => cancelConsultation(item.id).then(load)}>
                     <Text style={styles.cancel}>Cancel</Text>
                   </TouchableOpacity>

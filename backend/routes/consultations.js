@@ -6,7 +6,7 @@ const { deductPoints, PointsError } = require('../services/points');
 
 const router = express.Router();
 
-const JITSI_BASE = process.env.JITSI_MEET_URL || 'https://meet.jit.si';
+const { createCallLink, callWindow } = require('../services/videoCall');
 
 function mapDoctor(row) {
   return {
@@ -20,12 +20,6 @@ function mapDoctor(row) {
     pointsCost: row.points_cost,
     slotDurationMin: row.slot_duration_min,
   };
-}
-
-function buildVideoUrl(doctor, consultationId) {
-  if (doctor.meet_url) return doctor.meet_url;
-  const slug = doctor.video_room_slug || `ehealth-${doctor.id.slice(0, 8)}`;
-  return `${JITSI_BASE}/${slug}-${consultationId.slice(0, 8)}`;
 }
 
 router.get('/doctors', requireUserAuth, async (req, res) => {
@@ -99,7 +93,8 @@ router.post('/consultations/book', requireUserAuth, async (req, res) => {
     const deduction = await deductPoints(req.userId, 'video_consultation');
     const id = uuid();
     const ts = now();
-    const videoUrl = buildVideoUrl(doctor, id);
+    // Video calls happen inside the app (/call), so no external meeting link is stored.
+    const videoUrl = null;
 
     await db.run(`INSERT INTO consultations
          (id, user_id, doctor_id, scheduled_at, duration_min, status, chief_complaint, video_url, meeting_id, points_charged, amount_kobo, created_at, updated_at)
@@ -142,6 +137,17 @@ router.get('/consultations/mine', requireUserAuth, async (req, res) => {
   });
 });
 
+/** In-app video call link for the patient's own consultation. */
+router.post('/consultations/:id/call', requireUserAuth, async (req, res) => {
+  try {
+    const { callPath } = await createCallLink(req.params.id, { userId: req.userId, role: 'patient' });
+    res.json({ callPath });
+  } catch (e) {
+    if (!e.status) console.error('[call]', e);
+    res.status(e.status || 500).json({ error: { message: e.message, code: e.code } });
+  }
+});
+
 router.post('/consultations/:id/cancel', requireUserAuth, async (req, res) => {
   const row = await db.get(`SELECT * FROM consultations WHERE id = ? AND user_id = ?`, req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: { message: 'Consultation not found' } });
@@ -164,6 +170,9 @@ function mapConsultation(c, doctor) {
     status: c.status,
     chiefComplaint: c.chief_complaint,
     videoUrl: c.video_url,
+    callOpensAt: new Date(callWindow(c).opensAt).toISOString(),
+    callClosesAt: new Date(callWindow(c).closesAt).toISOString(),
+    callStartedAt: c.call_started_at || null,
     meetingId: c.meeting_id,
     pointsCharged: c.points_charged,
     createdAt: c.created_at,

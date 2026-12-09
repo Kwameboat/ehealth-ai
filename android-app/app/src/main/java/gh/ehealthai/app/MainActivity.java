@@ -90,7 +90,7 @@ import java.util.Set;
  * updates.
  */
 public class MainActivity extends Activity {
-    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14, REQ_NOTIFICATIONS = 15, REQ_PHOTO = 16;
+    private static final int REQ_MIC = 11, REQ_LOCATION = 12, REQ_FILES = 13, REQ_STORAGE = 14, REQ_NOTIFICATIONS = 15, REQ_PHOTO = 16, REQ_MEDIA = 17;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Set<String> hosts;
@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoCallback;
     private Runnable afterMicGranted;
     private Runnable afterMicDenied;
+    private Runnable afterMediaAsk;
     private Runnable afterStorage;
 
     // File uploads
@@ -563,27 +564,51 @@ public class MainActivity extends Activity {
             request.deny();
             return;
         }
-        boolean wantsAudio = false;
+        boolean wantsAudio = false, wantsVideo = false;
         for (String r : request.getResources()) {
             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) wantsAudio = true;
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) wantsVideo = true;
         }
-        if (!wantsAudio) {
+        if (!wantsAudio && !wantsVideo) {
             request.deny();
             return;
         }
-        if (has(Manifest.permission.RECORD_AUDIO)) {
-            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        final boolean audio = wantsAudio, video = wantsVideo;
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (audio && !has(Manifest.permission.RECORD_AUDIO)) missing.add(Manifest.permission.RECORD_AUDIO);
+        if (video && !has(Manifest.permission.CAMERA)) missing.add(Manifest.permission.CAMERA);
+        if (missing.isEmpty()) {
+            grantMedia(request, audio, video);
             return;
         }
         if (pendingWebPermission != null) pendingWebPermission.deny();
         pendingWebPermission = request;
-        askMic(() -> {
-            if (pendingWebPermission != null) pendingWebPermission.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        askMedia(missing.toArray(new String[0]), () -> {
+            PermissionRequest r = pendingWebPermission;
             pendingWebPermission = null;
-        }, () -> {
-            if (pendingWebPermission != null) pendingWebPermission.deny();
-            pendingWebPermission = null;
+            if (r != null) grantMedia(r, audio, video);
         });
+    }
+
+    /** Grants what Android allowed: a video call still works as a voice call without the camera. */
+    private void grantMedia(PermissionRequest request, boolean audio, boolean video) {
+        java.util.List<String> ok = new java.util.ArrayList<>();
+        if (audio && has(Manifest.permission.RECORD_AUDIO)) ok.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+        if (video && has(Manifest.permission.CAMERA)) ok.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+        if (ok.isEmpty()) {
+            request.deny();
+            toast(video ? "Allow the camera and microphone for eHealth AI in Settings to make video calls."
+                    : "Allow the microphone for eHealth AI in Settings to use voice.");
+        } else {
+            request.grant(ok.toArray(new String[0]));
+        }
+    }
+
+    /** Asks Android for the permissions, then runs next whatever the answer (callers check has()). */
+    private void askMedia(String[] permissions, Runnable next) {
+        if (afterMediaAsk != null) afterMediaAsk.run();
+        afterMediaAsk = next;
+        requestPermissions(permissions, REQ_MEDIA);
     }
 
     private void askMic(Runnable granted, Runnable denied) {
@@ -607,6 +632,10 @@ public class MainActivity extends Activity {
             afterMicDenied = null;
             if (next != null) next.run();
             if (!ok) toast("Allow the microphone for eHealth AI in Settings to use voice.");
+        } else if (requestCode == REQ_MEDIA) {
+            Runnable next = afterMediaAsk;
+            afterMediaAsk = null;
+            if (next != null) next.run();
         } else if (requestCode == REQ_LOCATION) {
             if (geoCallback != null) geoCallback.invoke(geoOrigin, ok, false);
             geoCallback = null;
@@ -623,6 +652,23 @@ public class MainActivity extends Activity {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         fileCallback = callback;
         cameraUri = null;
+        boolean images = false;
+        for (String t : params.getAcceptTypes()) {
+            String a = t == null ? "" : t.toLowerCase(Locale.ROOT);
+            if (a.isEmpty() || a.contains("image") || a.contains(".jpg") || a.contains(".png")) images = true;
+        }
+        // The app declares CAMERA (video calls), so Android only lets it start the camera app once
+        // that permission is granted. Ask first; without it, offer files only.
+        if (images && Build.VERSION.SDK_INT >= 29 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+                && !has(Manifest.permission.CAMERA)) {
+            askMedia(new String[]{Manifest.permission.CAMERA}, () -> showFileChooser(params));
+            return true;
+        }
+        return showFileChooser(params);
+    }
+
+    private boolean showFileChooser(WebChromeClient.FileChooserParams params) {
+        if (fileCallback == null) return false;
 
         Intent pick;
         try {
@@ -642,7 +688,8 @@ public class MainActivity extends Activity {
         }
 
         Intent chooser = Intent.createChooser(pick, "Choose a photo or file");
-        if (images && Build.VERSION.SDK_INT >= 29 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+        if (images && Build.VERSION.SDK_INT >= 29 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+                && has(Manifest.permission.CAMERA)) {
             try {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.Images.Media.DISPLAY_NAME, "eHealth-" + System.currentTimeMillis() + ".jpg");
@@ -664,6 +711,7 @@ public class MainActivity extends Activity {
             startActivityForResult(chooser, REQ_FILES);
             return true;
         } catch (Exception e) {
+            if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = null;
             dropCameraFile();
             toast("No app on this phone can pick files.");
@@ -727,6 +775,13 @@ public class MainActivity extends Activity {
      * up with EhNative.takePendingPhoto() when it opens again.
      */
     private void startPhoto(int id) {
+        if (!has(Manifest.permission.CAMERA)) {
+            askMedia(new String[]{Manifest.permission.CAMERA}, () -> {
+                if (has(Manifest.permission.CAMERA)) startPhoto(id);
+                else sendPhoto(id, null, "Allow the camera for eHealth AI in Settings to take photos.");
+            });
+            return;
+        }
         try {
             File dir = PhotoProvider.dir(this);
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("no folder");

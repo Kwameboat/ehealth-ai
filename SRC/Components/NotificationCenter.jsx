@@ -58,7 +58,7 @@ function NotificationCenterWeb() {
   const styles = useMemo(() => createStyles(med), [med.isDarkMode]);
   const { user, isAuthenticated } = useAuth();
   const userId = isAuthenticated ? user?.id : null;
-  const isProvider = user?.role === 'provider';
+  const isProvider = user?.role === 'provider' || user?.role === 'doctor';
 
   const [ringing, setRinging] = useState(null); // { item, sounding }
   const [banner, setBanner] = useState(null); // { item, more }
@@ -316,7 +316,7 @@ function NotificationCenterWeb() {
             ) : null}
             <Pressable style={styles.ringBtn} onPress={() => openItem(ringing.item)} accessibilityRole="button">
               <MaterialCommunityIcons name="clipboard-text-outline" size={20} color="#fff" />
-              <Text style={styles.ringBtnText}>View visit</Text>
+              <Text style={styles.ringBtnText}>{ringing.item.kind === 'video_call' ? 'Open video call' : 'View visit'}</Text>
             </Pressable>
             {ringing.ended || ringing.blocked ? (
               <Pressable style={styles.ringLater} onPress={closeRing} accessibilityRole="button">

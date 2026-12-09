@@ -287,6 +287,14 @@ app.use('/admin', express.static(path.join(__dirname, 'public', 'admin'), {
   },
 }));
 app.use('/payment', express.static(path.join(__dirname, 'public', 'payment')));
+// In-app video consultation room (WebRTC). Camera and microphone are allowed on this page only.
+app.use('/call', express.static(path.join(__dirname, 'public', 'call'), {
+  setHeaders(res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), autoplay=(self)');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+  },
+}));
 app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
 
 /**
@@ -377,6 +385,7 @@ app.use('/api/payments', requireAppAuth, paymentRoutes);
 app.use('/api/emergency', requireAppAuth, emergencyRoutes);
 app.use('/api/home-visits', requireAppAuth, require('./routes/homeVisits'));
 app.use('/api/provider', requireAppAuth, require('./routes/provider'));
+app.use('/api/doctor', requireAppAuth, require('./routes/doctorPortal'));
 app.use('/api/notifications', requireAppAuth, require('./routes/notifications'));
 app.use('/api', requireAppAuth, healthRoutes);
 app.use('/api', requireAppAuth, consultationRoutes);
@@ -490,7 +499,8 @@ const listenPort = Number(process.env.PORT) || PORT;
     console.warn('[cache] Dashboard warm skipped:', e.message);
   }
   if (!process.env.PASSENGER_APP_ENV) {
-    app.listen(listenPort, '0.0.0.0', onListen);
+    const server = app.listen(listenPort, '0.0.0.0', onListen);
+    require('./services/videoCall').attach(server);
   } else {
     onListen();
   }

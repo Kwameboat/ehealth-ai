@@ -24,6 +24,7 @@ import HealthChatFeatureScreen from '../Screen/HealthChatFeatureScreen';
 import HealthHubScreen from '../Screen/HealthHubScreen';
 import HomeVisitScreen from '../Screen/HomeVisitScreen';
 import ProviderDashboardScreen from '../Screen/ProviderDashboardScreen';
+import DoctorDashboardScreen from '../Screen/DoctorDashboardScreen';
 import NotificationsScreen from '../Screen/NotificationsScreen';
 import JointMusclePainScreen from '../Screen/JointMusclePainScreen';
 import AccountScreen from '../Screen/AccountScreen';
@@ -67,6 +68,8 @@ const StackNavigation = () => {
           setInitialRoute('Auth');
         } else if (isAuthenticated && user?.role === 'provider') {
           setInitialRoute('ProviderDashboard');
+        } else if (isAuthenticated && user?.role === 'doctor') {
+          setInitialRoute('DoctorDashboard');
         } else {
           setInitialRoute('MedicalHome');
         }
@@ -92,7 +95,7 @@ const StackNavigation = () => {
   }
 
   // Patients must accept the privacy notice (again, if it changed) before using the app.
-  if (isAuthenticated && user?.consentRequired && user?.role !== 'provider') {
+  if (isAuthenticated && user?.consentRequired && user?.role !== 'provider' && user?.role !== 'doctor') {
     return <PrivacyConsentScreen />;
   }
 
@@ -145,6 +148,7 @@ const StackNavigation = () => {
       <Stack.Screen name="DoctorConsult" component={DoctorConsultScreen} />
       <Stack.Screen name="HomeVisit" component={HomeVisitScreen} />
       <Stack.Screen name="ProviderDashboard" component={ProviderDashboardScreen} />
+      <Stack.Screen name="DoctorDashboard" component={DoctorDashboardScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
 
      

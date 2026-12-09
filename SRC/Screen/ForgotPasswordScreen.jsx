@@ -90,8 +90,8 @@ const ForgotPasswordScreen = () => {
     setBusy(true);
     try {
       const user = await resetPassword(identifier.trim(), code.trim(), password);
-      if (user?.consentRequired && user?.role !== 'provider') return;
-      resetToRoute(navigation, user?.role === 'provider' ? 'ProviderDashboard' : 'MedicalHome');
+      if (user?.consentRequired && !['provider', 'doctor'].includes(user?.role)) return;
+      resetToRoute(navigation, { provider: 'ProviderDashboard', doctor: 'DoctorDashboard' }[user?.role] || 'MedicalHome');
     } catch (e) {
       setError(e.status === 429 && e.code !== 'TOO_MANY_ATTEMPTS' ? 'Too many tries. Please wait a while and try again.' : e.message || 'Could not reset the password');
     } finally {

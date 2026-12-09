@@ -717,6 +717,8 @@ async function getProviderForUser(userId) {
 
 /** Added to every user object the app receives (login, register, /me). */
 async function roleInfoForUser(userId) {
+  const doctor = await require('./doctorAccounts').getDoctorForUser(userId);
+  if (doctor && doctor.is_active) return { role: 'doctor', doctorId: doctor.id, specialty: doctor.specialty };
   const p = await getProviderForUser(userId);
   if (!p || !p.is_active) return { role: 'patient' };
   return { role: 'provider', providerId: p.id, profession: p.profession };

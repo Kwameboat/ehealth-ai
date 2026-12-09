@@ -715,12 +715,14 @@ function mapDoctorRow(r) {
     slotDurationMin: r.slot_duration_min,
     isActive: !!r.is_active,
     sortOrder: r.sort_order,
+    hasLogin: !!r.user_id,
+    loginEmail: r.login_email || null,
     createdAt: r.created_at,
   };
 }
 
 router.get('/doctors', async (req, res) => {
-  const rows = await db.all(`SELECT * FROM doctors ORDER BY sort_order, full_name`);
+  const rows = await db.all(`SELECT d.*, u.email AS login_email FROM doctors d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.sort_order, d.full_name`);
   res.json({ doctors: rows.map(mapDoctorRow) });
 });
 
@@ -794,14 +796,27 @@ router.patch('/doctors/:id', async (req, res) => {
   fields.push('updated_at = ?');
   params.push(now(), req.params.id);
   await db.run(`UPDATE doctors SET ${fields.join(', ')} WHERE id = ?`, ...params);
+  if (b.isActive !== undefined) await require('../services/doctorAccounts').syncDoctorLoginActive(req.params.id);
   const updated = await db.get(`SELECT * FROM doctors WHERE id = ?`, req.params.id);
   res.json({ doctor: mapDoctorRow(updated) });
+});
+
+/** Create or reset a doctor's app login (email + password). */
+router.post('/doctors/:id/login', async (req, res) => {
+  try {
+    const result = await require('../services/doctorAccounts').setDoctorLogin(req.params.id, req.body || {});
+    res.json({ success: true, ...result });
+  } catch (e) {
+    if (!e.status) console.error('[admin] doctor login', e);
+    res.status(e.status || 500).json({ error: { message: e.message } });
+  }
 });
 
 router.delete('/doctors/:id', async (req, res) => {
   const row = await db.get(`SELECT id FROM doctors WHERE id = ?`, req.params.id);
   if (!row) return res.status(404).json({ error: { message: 'Doctor not found' } });
   await db.run(`UPDATE doctors SET is_active = 0, updated_at = ? WHERE id = ?`, now(), req.params.id);
+  await require('../services/doctorAccounts').syncDoctorLoginActive(req.params.id);
   res.json({ success: true });
 });
 

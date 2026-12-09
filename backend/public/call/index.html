@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070d" />
+  <meta name="robots" content="noindex" />
+  <title>eHealth AI — Video consultation</title>
+  <link rel="stylesheet" href="/call/call.css" />
+</head>
+<body>
+  <!-- Before joining: check camera and microphone -->
+  <section id="lobby" class="screen">
+    <div class="lobby-card">
+      <p class="brand">eHealth AI · Video consultation</p>
+      <h1 id="lobby-title">Getting ready…</h1>
+      <p id="lobby-sub" class="muted">Checking your camera and microphone.</p>
+      <div class="preview-wrap">
+        <video id="preview" autoplay playsinline muted></video>
+        <div id="preview-off" class="avatar hidden">Camera off</div>
+      </div>
+      <div class="lobby-toggles">
+        <button type="button" id="lobby-mic" class="chip on" aria-pressed="true">🎙 Mic on</button>
+        <button type="button" id="lobby-cam" class="chip on" aria-pressed="true">📷 Camera on</button>
+      </div>
+      <p id="lobby-error" class="error hidden"></p>
+      <button type="button" id="join-btn" class="btn-primary" disabled>Join call</button>
+      <button type="button" id="lobby-back" class="btn-link">Go back</button>
+      <p class="fine">Your call is private and encrypted. It is not recorded.</p>
+    </div>
+  </section>
+
+  <!-- In the call -->
+  <section id="call" class="screen hidden">
+    <video id="remote" autoplay playsinline></video>
+    <div id="remote-off" class="remote-placeholder">
+      <div class="avatar big" id="peer-initials">…</div>
+      <p id="status-text">Connecting…</p>
+    </div>
+    <header class="call-top">
+      <div>
+        <strong id="peer-name">…</strong>
+        <span id="peer-flags"></span>
+      </div>
+      <span id="call-timer" class="timer">00:00</span>
+    </header>
+    <div id="banner" class="banner hidden"></div>
+    <div class="local-wrap" id="local-wrap">
+      <video id="local" autoplay playsinline muted></video>
+    </div>
+    <button type="button" id="tap-to-play" class="tap-to-play hidden">Tap to hear the call</button>
+    <details id="complaint-box" class="complaint hidden">
+      <summary>Patient's complaint</summary>
+      <p id="complaint-text"></p>
+    </details>
+    <nav class="controls">
+      <button type="button" id="btn-mic" class="ctl" aria-label="Mute microphone">🎙<span>Mute</span></button>
+      <button type="button" id="btn-cam" class="ctl" aria-label="Turn camera off">📷<span>Camera</span></button>
+      <button type="button" id="btn-flip" class="ctl" aria-label="Switch camera">🔄<span>Flip</span></button>
+      <button type="button" id="btn-hangup" class="ctl hangup" aria-label="Leave call">📞<span>Leave</span></button>
+    </nav>
+  </section>
+
+  <!-- Doctor: leave or end -->
+  <div id="end-sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card">
+      <h2>Leave the call?</h2>
+      <button type="button" id="end-complete" class="btn-danger">End consultation for both</button>
+      <p class="fine">Marks the appointment completed.</p>
+      <button type="button" id="end-leave" class="btn-secondary">Leave for now (you can rejoin)</button>
+      <button type="button" id="end-cancel" class="btn-link">Stay in call</button>
+    </div>
+  </div>
+
+  <!-- Finished or can't join -->
+  <section id="done" class="screen hidden">
+    <div class="lobby-card">
+      <p class="brand">eHealth AI · Video consultation</p>
+      <h1 id="done-title">Call ended</h1>
+      <p id="done-sub" class="muted"></p>
+      <button type="button" id="done-rejoin" class="btn-secondary hidden">Rejoin call</button>
+      <button type="button" id="done-back" class="btn-primary">Back to eHealth AI</button>
+    </div>
+  </section>
+
+  <script src="/call/call.js"></script>
+</body>
+</html>
