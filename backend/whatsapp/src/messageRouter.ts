@@ -62,7 +62,22 @@ export function parseEvolutionPayload(body: unknown): ParsedMessage | null {
   const remoteJid = String(key.remoteJid || key.remote_jid || '');
   if (!remoteJid) return null;
 
-  const phone = normalizePhone(remoteJid);
+  // Ignore the bot's own messages, group chats, broadcasts and status updates.
+  if (key.fromMe === true || key.fromMe === 'true') return null;
+  if (/@(g\.us|broadcast|newsletter)$/i.test(remoteJid)) return null;
+
+  // WhatsApp may address senders by a private "LID" (…@lid) instead of their phone
+  // number. Evolution then puts the real number in remoteJidAlt / senderPn.
+  let senderJid = remoteJid;
+  if (/@lid$/i.test(remoteJid)) {
+    const alt = [key.remoteJidAlt, key.senderPn, data.senderPn, key.participantAlt]
+      .map((v) => String(v || ''))
+      .find((v) => /@s\.whatsapp\.net$/i.test(v));
+    if (alt) senderJid = alt;
+    else console.warn('[whatsapp-webhook] LID sender without phone number; replies may fail to match a user');
+  }
+
+  const phone = normalizePhone(senderJid);
   const message = (data.message as Record<string, unknown>) || {};
   const messageType = String(data.messageType || root.messageType || '').toLowerCase();
 
