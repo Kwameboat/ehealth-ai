@@ -48,6 +48,8 @@ defined. Fill in the variables Coolify lists, set the domain on the `ehealth` se
 | `ADMIN_PASSWORD` | ✅ | Admin console password. Applied on first start and whenever you change this value; in between, it can be changed in Admin → Change Password. |
 | `ADMIN_USERNAME` | | Defaults to `admin`. |
 | `DATABASE_URL` | recommended | PostgreSQL connection URL, e.g. `postgres://user:password@host:5432/dbname`. Set by the Compose file. Leave out to use the SQLite file (small installs only). |
+| `PG_SCHEMA` | with Supabase | Keep the app's tables in this schema (e.g. `ehealth`) instead of `public`. **Required on Supabase.** |
+| `PG_SSL` | | `require` for an encrypted connection to a database on another server or a cloud service. |
 | `PG_POOL_MAX` | | Database connections per app copy (default 15). Keep the total under PostgreSQL's `max_connections` (100 by default). |
 | `SMS_PROVIDER` | for password reset | `arkesel` or `hubtel`. Can be left out: picked from whichever keys are set. |
 | `ARKESEL_API_KEY` | for password reset | From your [Arkesel](https://arkesel.com) dashboard → API keys (SMS API v2). |
@@ -136,6 +138,29 @@ Why PostgreSQL: SQLite keeps the whole database in the app's memory and rewrites
 changes, which is fine for a few hundred users but slows down and risks losing the last few seconds
 of changes at thousands. PostgreSQL saves each change at once, handles many people at the same time,
 and lets you run more than one copy of the app.
+
+### Using Supabase as the database
+
+Supabase is PostgreSQL with extras, so the app can use its database. **Always set `PG_SCHEMA=ehealth`**
+with Supabase: Supabase's API publishes every table in the `public` schema to anyone holding its public
+(anon) key. With `PG_SCHEMA=ehealth` the app keeps all its tables in an `ehealth` schema that the API
+does not publish.
+
+1. Coolify → your project → **+ New** → **Resource** → **Services** → search **Supabase** → deploy it.
+2. In the Supabase service → **Settings**, turn on **Connect to Predefined Network** and redeploy it,
+   so the app can reach its database container over Coolify's internal network.
+3. In the Supabase service's **Environment Variables**, note the Postgres password
+   (`SERVICE_PASSWORD_POSTGRES`). In its service list, note the database container's name
+   (`supabase-db-<id>`).
+4. In the eHealth app → **Environment Variables**:
+   - `DATABASE_URL` = `postgres://postgres:<that password>@supabase-db-<id>:5432/postgres`
+   - `PG_SCHEMA` = `ehealth`
+5. Redeploy the app. The first start copies the old data across (see above) into the `ehealth` schema.
+
+Connect straight to the database container as above, not through Supabase's connection pooler.
+If the database is on another server or Supabase's cloud, use its direct connection URL and also set
+`PG_SSL=require`. If you use the Docker Compose build pack, Supabase replaces the bundled `postgres`
+service: set `DATABASE_URL` in Coolify to override it.
 
 ### Migrating the existing database (SQLite file from another server)
 

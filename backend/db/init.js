@@ -679,6 +679,8 @@ async function initDatabase() {
     if (pg) {
       // PostgreSQL: one quick round trip proves the connection before anything else.
       await db.get('SELECT 1 AS ok');
+      const schema = require('./index').pgSchema();
+      if (schema) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
     } else {
       installPendingRestore();
       rawDb = await openDatabase(DB_PATH);

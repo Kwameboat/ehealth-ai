@@ -20,7 +20,9 @@ services:
       - PORT=3000
       # PostgreSQL below. On its first start the app copies everything from the old SQLite
       # file in the ehealth-data volume (the file itself is left as it was).
-      - DATABASE_URL=postgres://ehealth:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/ehealth
+      - DATABASE_URL=${DATABASE_URL:-postgres://ehealth:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/ehealth}
+      - PG_SCHEMA=${PG_SCHEMA:-}
+      - PG_SSL=${PG_SSL:-}
       - PG_POOL_MAX=${PG_POOL_MAX:-15}
       # Password reset codes by SMS: Arkesel or Hubtel (see COOLIFY.md).
       - SMS_PROVIDER=${SMS_PROVIDER:-}

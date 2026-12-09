@@ -76,6 +76,25 @@ function normParams(params) {
 
 let pool = null;
 
+/**
+ * PG_SCHEMA: keep the app's tables in their own schema (e.g. "ehealth"). Needed on Supabase,
+ * whose API publishes everything in "public" to anyone with its public (anon) key.
+ */
+function pgSchema() {
+  const name = String(process.env.PG_SCHEMA || '').trim();
+  if (!name) return null;
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error('PG_SCHEMA must be lower-case letters, digits and _');
+  return name;
+}
+
+/** PG_SSL=require (encrypted, certificate not checked: managed/self-signed) or verify. */
+function pgSsl() {
+  const v = String(process.env.PG_SSL || '').trim().toLowerCase();
+  if (v === 'require' || v === 'no-verify') return { rejectUnauthorized: false };
+  if (v === 'verify' || v === 'verify-full') return { rejectUnauthorized: true };
+  return undefined;
+}
+
 function pgPool() {
   if (pool) return pool;
   const pg = require('pg');
@@ -89,6 +108,9 @@ function pgPool() {
     connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS) || 10_000,
     statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS) || 30_000,
     application_name: 'ehealth-ai',
+    ssl: pgSsl(),
+    // Every connection uses the app's own schema (set at connect time).
+    ...(pgSchema() ? { options: `-c search_path=${pgSchema()}` } : {}),
   });
   pool.on('error', (err) => console.error('[db] idle PostgreSQL client error:', err.message));
   return pool;
@@ -228,4 +250,4 @@ async function closeDb() {
   }
 }
 
-module.exports = { db, toPg, ddlToPg, usePg, pgPool, closeDb };
+module.exports = { db, toPg, ddlToPg, usePg, pgPool, pgSchema, closeDb };
