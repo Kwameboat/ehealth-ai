@@ -8,11 +8,14 @@ let schedulerStarted = false;
 
 export function createWhatsAppRouters(deps: WhatsAppDeps) {
   const config = getWhatsAppConfig(deps);
-  if (!schedulerStarted && config.enabled && config.baseUrl && config.apiKey && config.instanceName) {
+  // Always start the scheduler: each tick re-reads the config and does nothing while the bot
+  // is disabled, so enabling WhatsApp in admin takes effect without restarting the server.
+  if (!schedulerStarted) {
     schedulerStarted = true;
     startWhatsAppScheduler(deps);
-  } else if (!config.enabled) {
-    console.log('[whatsapp] loaded (scheduler idle — WhatsApp disabled in admin)');
+  }
+  if (!config.enabled) {
+    console.log('[whatsapp] loaded (scheduler waiting — WhatsApp disabled in admin)');
   }
   return {
     adminRouter: createAdminRouter(deps),

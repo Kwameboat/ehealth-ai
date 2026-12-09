@@ -10,6 +10,11 @@ const processor_1 = require("./processor");
 function isMasked(value) {
     return typeof value === 'string' && value.includes('••••');
 }
+/** PUBLIC_APP_URL when set, otherwise the host this request came in on (trust proxy is on). */
+function expectedWebhookUrl(req) {
+    const base = process.env.PUBLIC_APP_URL || `${req.protocol}://${req.get('host')}`;
+    return `${String(base).replace(/\/$/, '')}/whatsapp-webhook`;
+}
 function createAdminRouter(deps) {
     const router = (0, express_1.Router)();
     router.get('/status', async (_req, res) => {
@@ -85,10 +90,10 @@ function createAdminRouter(deps) {
             res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Config update failed' } });
         }
     });
-    router.get('/webhook-info', async (_req, res) => {
+    router.get('/webhook-info', async (req, res) => {
         try {
             const config = (0, config_1.getWhatsAppConfig)(deps);
-            const expectedUrl = `${String(process.env.PUBLIC_APP_URL || 'https://www.ehealthaigh.com').replace(/\/$/, '')}/whatsapp-webhook`;
+            const expectedUrl = expectedWebhookUrl(req);
             const remote = await (0, evolution_1.findEvolutionWebhook)(config);
             res.json({
                 expectedUrl,
@@ -304,7 +309,7 @@ function createAdminRouter(deps) {
                 return;
             }
             const origin = (typeof req.body?.webhookUrl === 'string' && req.body.webhookUrl.trim()) ||
-                `${String(process.env.PUBLIC_APP_URL || 'https://www.ehealthaigh.com').replace(/\/$/, '')}/whatsapp-webhook`;
+                expectedWebhookUrl(req);
             const result = await (0, evolution_1.setEvolutionWebhook)(config, origin);
             if (!result.ok) {
                 res.status(502).json({ error: { message: result.error || 'Evolution rejected webhook registration' } });
