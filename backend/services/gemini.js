@@ -10,6 +10,7 @@ const {
   getOpenRouterVisionModel,
 } = require('./settings');
 const { callOpenRouter } = require('./openrouter');
+const { recordApiCall } = require('./apiUsage');
 const { normalizeGeminiModel } = require('./geminiModels');
 const { sanitizePwaReply } = require('./replySanitizer');
 const {
@@ -196,7 +197,28 @@ async function callGeminiDirect(contents, model, options = {}) {
     ...(options.webSearch ? { tools: [{ google_search: {} }] } : {}),
   };
 
-  const { status, data } = await postGeminiJson(url, payload, options.timeoutMs || 22_000);
+  const startedAt = Date.now();
+  let status;
+  let data;
+  try {
+    ({ status, data } = await postGeminiJson(url, payload, options.timeoutMs || 22_000));
+  } catch (err) {
+    recordApiCall('gemini', { kind: useModel, ok: false, status: err.status || 0, latencyMs: Date.now() - startedAt, detail: err.message });
+    throw err;
+  }
+  // Google returns token counts only (usageMetadata), never a price: the card shows tokens.
+  const um = data?.usageMetadata || {};
+  recordApiCall('gemini', {
+    kind: useModel,
+    ok: status >= 200 && status < 300,
+    status,
+    units: Number(um.totalTokenCount) || 0,
+    latencyMs: Date.now() - startedAt,
+    detail:
+      status >= 200 && status < 300
+        ? `${um.promptTokenCount || 0} in / ${um.candidatesTokenCount || 0} out${um.cachedContentTokenCount ? ` / ${um.cachedContentTokenCount} cached` : ''}${um.thoughtsTokenCount ? ` / ${um.thoughtsTokenCount} thinking` : ''}`
+        : data?.error?.message,
+  });
   if (status < 200 || status >= 300) {
     const message = data?.error?.message || `Gemini request failed (${status})`;
     const err = new Error(message);

@@ -42,8 +42,28 @@ async function withTimeout(url, opts) {
   }
 }
 
-/** phone: digits with country code (233241234567). */
+/** phone: digits with country code (233241234567). Every attempt is counted on Admin → Dashboard. */
 async function sendSms(phone, message) {
+  const startedAt = Date.now();
+  const r = await sendSmsRaw(phone, message);
+  if (r.provider) {
+    require('./apiUsage').recordApiCall('sms', {
+      kind: r.provider,
+      ok: r.ok,
+      status: r.httpStatus,
+      units: 1,
+      // Hubtel reports a rate for each message it accepts; Arkesel's send reply has no price.
+      cost: r.rate,
+      currency: r.rate != null ? 'Hubtel rate' : null,
+      latencyMs: Date.now() - startedAt,
+      detail: r.ok ? `${message.length} characters` : r.error,
+    });
+  }
+  const { httpStatus, rate, ...result } = r;
+  return result;
+}
+
+async function sendSmsRaw(phone, message) {
   const provider = smsProvider();
   if (!provider) return { ok: false, error: 'No SMS provider set up' };
   try {
@@ -55,8 +75,8 @@ async function sendSms(phone, message) {
         body: JSON.stringify({ sender: senderId(), message, recipients: [phone] }),
       });
       const body = await r.json().catch(() => ({}));
-      if (r.ok && String(body.status || '').toLowerCase() === 'success') return { ok: true, provider };
-      return { ok: false, provider, error: body.message || `Arkesel HTTP ${r.status}` };
+      if (r.ok && String(body.status || '').toLowerCase() === 'success') return { ok: true, provider, httpStatus: r.status };
+      return { ok: false, provider, httpStatus: r.status, error: body.message || `Arkesel HTTP ${r.status}` };
     }
     const base = env('HUBTEL_API_URL') || 'https://smsc.hubtel.com/v1/messages/send';
     const q = new URLSearchParams({
@@ -69,8 +89,11 @@ async function sendSms(phone, message) {
     const r = await withTimeout(`${base}?${q}`, { method: 'GET', headers: { Accept: 'application/json' } });
     const body = await r.json().catch(() => ({}));
     // Hubtel answers 200/201 with status 0 when the message is accepted.
-    if (r.ok && (body.status === 0 || body.Status === 0 || body.messageId || body.MessageId)) return { ok: true, provider };
-    return { ok: false, provider, error: body.message || body.Message || `Hubtel HTTP ${r.status}` };
+    if (r.ok && (body.status === 0 || body.Status === 0 || body.messageId || body.MessageId)) {
+      const rate = Number(body.rate ?? body.Rate);
+      return { ok: true, provider, httpStatus: r.status, rate: Number.isFinite(rate) ? rate : null };
+    }
+    return { ok: false, provider, httpStatus: r.status, error: body.message || body.Message || `Hubtel HTTP ${r.status}` };
   } catch (err) {
     return { ok: false, provider, error: err.name === 'AbortError' ? 'SMS provider did not answer' : err.message };
   }

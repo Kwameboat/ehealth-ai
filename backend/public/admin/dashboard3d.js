@@ -599,6 +599,166 @@
     }, SPEND_REFRESH_MS);
   }
 
+  // ---------- Other outside services: one card each ----------
+  // Calls are counted as they happen; a charge is shown only when the provider reports one.
+
+  const API_REFRESH_MS = 30_000;
+  let apiTimer = null;
+  const API_SERVICES = ['gemini', 'khaya', 'sms', 'paystack', 'push', 'maps'];
+
+  function apiShell() {
+    return `
+      <section class="api-cards" id="api-cards">
+        <header class="api-cards-head">
+          <div><h3>Other API services</h3><p class="muted">Every call to each outside service, counted as it happens. Charges are shown only where the provider itself reports them. Updates every ${API_REFRESH_MS / 1000} seconds.</p></div>
+          <button type="button" class="d3-chip" id="api-cards-refresh">Refresh</button>
+        </header>
+        <div class="api-grid">
+          ${API_SERVICES.map((k) => `<article class="d3-card api-card" data-api="${k}"><p class="muted">Loading…</p></article>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  function money2(amount, currency) {
+    if (amount == null) return '—';
+    const n = Number(amount);
+    return `${esc(currency || '')} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`.trim();
+  }
+
+  function kb(bytes) {
+    return `${(Number(bytes || 0) / 1024).toLocaleString('en-US', { maximumFractionDigits: 1 })} KB`;
+  }
+
+  function apiUnits(s, units, kind = '') {
+    if (s.service === 'gemini') return `${fmt(units)} tokens`;
+    if (s.service === 'khaya') return /text/.test(kind) ? `${kb(units)} audio` : `${fmt(units)} characters`;
+    return '';
+  }
+
+  function apiCardBody(s) {
+    const pricingBadge =
+      s.pricing === 'free'
+        ? badge('FREE', 'ok')
+        : s.pricing === 'provider'
+          ? badge('PROVIDER CHARGES', 'ok')
+          : badge('NO PRICE FROM PROVIDER', 'warn');
+    const t = s.today || {};
+    const fig = (label, v, sub = '') =>
+      `<div class="ai-spend-fig"><span class="d3-label">${label}</span><strong>${fmt(v?.calls)}</strong><small>${sub || `${fmt(v?.ok)} ok · ${fmt(v?.failed)} failed`}</small></div>`;
+    const notes = [];
+    let extra = '';
+
+    if (s.service === 'gemini') {
+      notes.push(
+        s.setup?.inUse
+          ? 'The AI is running on Gemini directly.'
+          : 'Not in use: the AI runs through OpenRouter (see the card above). Calls appear here only if Gemini is switched on.'
+      );
+      notes.push('Google returns token counts only, never a price. Billed spend is in your Google Cloud billing account.');
+      extra = `<p>Tokens today <strong>${fmt(t.units)}</strong> · this month <strong>${fmt(s.month?.units)}</strong></p>`;
+    }
+    if (s.service === 'khaya') {
+      if (!s.setup?.configured) notes.push('No Khaya key is set up, so there are no calls.');
+      notes.push('Khaya does not report a price or balance through its API: check your plan at khaya.ai. Replays of the same message come from the server cache and are not calls.');
+    }
+    if (s.service === 'sms') {
+      const live = s.live || {};
+      if (!live.provider) notes.push('No SMS provider is set up. Codes go by WhatsApp instead (not counted here).');
+      else extra += `<p>Provider <strong>${esc(live.provider === 'arkesel' ? 'Arkesel' : 'Hubtel')}</strong></p>`;
+      const b = live.balance;
+      if (b && !b.error) {
+        extra += `<p>Arkesel balance: <strong>${b.smsBalance == null ? '—' : `${fmt(b.smsBalance)} SMS`}</strong>${b.mainBalance == null ? '' : ` · main <strong>${money2(b.mainBalance, '')}</strong>`}</p>`;
+      } else if (b?.error) {
+        notes.push(`Arkesel balance unavailable: ${esc(b.error)}`);
+      }
+      const rate = (t.costs || []).find((c) => c.currency === 'Hubtel rate');
+      if (rate) extra += `<p>Hubtel rate charged today <strong>${money2(rate.amount, '')}</strong> over ${fmt(rate.priced)} messages (as Hubtel reports it)</p>`;
+      if (live.provider === 'arkesel') notes.push('Arkesel\'s send reply has no price; the balance above is Arkesel\'s own figure.');
+    }
+    if (s.service === 'paystack') {
+      const live = s.live || {};
+      if (!live.configured) notes.push('Paystack is not set up.');
+      for (const f of live.fees || []) {
+        extra += `<div class="ai-spend-grid api-mini">
+            <div class="ai-spend-fig"><span class="d3-label">Fees today (UTC)</span><strong>${money2(f.today, f.currency)}</strong></div>
+            <div class="ai-spend-fig"><span class="d3-label">Fees this month</span><strong>${money2(f.month, f.currency)}</strong></div>
+            <div class="ai-spend-fig"><span class="d3-label">Fees all time</span><strong>${money2(f.all, f.currency)}</strong><small>${fmt(f.payments)} payments · ${money2(f.paid, f.currency)} paid</small></div>
+          </div>`;
+      }
+      const bal = live.balance;
+      if (bal && !bal.error && (bal.balances || []).length) {
+        extra += `<p>Paystack balance: ${bal.balances.map((b) => `<strong>${money2(b.amount, b.currency)}</strong>`).join(' · ')}</p>`;
+      } else if (bal?.error) notes.push(`Paystack balance unavailable: ${esc(bal.error)}`);
+      notes.push('Fees are the exact amounts Paystack deducted, taken from Paystack\'s own reply for each successful payment.');
+    }
+    if (s.service === 'push') notes.push('Firebase Cloud Messaging and browser Web Push are free. Failed sends are usually phones that uninstalled the app.');
+    if (s.service === 'maps') notes.push('OpenStreetMap lookups are free (community-run servers with fair-use limits).');
+
+    const kinds = (s.kindsToday || [])
+      .map((k) => `<span class="api-kind">${esc(k.kind || 'call')} <strong>${fmt(k.calls)}</strong>${apiUnits(s, k.units, k.kind) ? ` · ${apiUnits(s, k.units, k.kind)}` : ''}</span>`)
+      .join('');
+    const rows = (s.recent || [])
+      .map(
+        (r) => `<tr>
+          <td>${esc(new Date(r.at).toLocaleTimeString())}</td>
+          <td>${esc(r.kind || '')}</td>
+          <td>${r.ok ? '<span class="api-ok">OK</span>' : `<span class="api-bad">Failed${r.status ? ` ${r.status}` : ''}</span>`}</td>
+          <td class="api-detail" title="${esc(r.detail)}">${esc(r.detail || apiUnits(s, r.units, r.kind))}</td>
+          <td class="num">${r.cost == null ? '' : money2(r.cost, r.currency === 'Hubtel rate' ? '' : r.currency)}</td>
+          <td class="num">${r.latencyMs == null ? '' : `${fmt(r.latencyMs)} ms`}</td>
+        </tr>`
+      )
+      .join('');
+
+    return `
+      <header><h3>${esc(s.name)}</h3>${pricingBadge}</header>
+      <div class="ai-spend-grid api-figs">
+        ${fig('Calls today (UTC)', t)}
+        ${fig('Last hour', s.lastHour)}
+        ${fig('Last 24 hours', s.last24h)}
+        ${fig('This month', s.month)}
+      </div>
+      ${extra}
+      ${kinds ? `<div class="api-kinds">${kinds}</div>` : ''}
+      ${
+        rows
+          ? `<div class="ai-spend-table-wrap"><table class="ai-spend-table"><thead><tr><th>Time</th><th>Type</th><th>Result</th><th>Detail</th><th class="num">Charged</th><th class="num">Took</th></tr></thead><tbody>${rows}</tbody></table></div>`
+          : '<p class="muted">No calls yet. The next one shows here as it happens.</p>'
+      }
+      ${notes.map((n) => `<p class="muted ai-spend-note">${n}</p>`).join('')}`;
+  }
+
+  function startApiCards(el) {
+    clearInterval(apiTimer);
+    const wrap = el.querySelector('#api-cards');
+    if (!wrap) return;
+    let busy = false;
+    // One request per card, one after the other.
+    const refreshAll = async () => {
+      if (busy) return;
+      if (!wrap.isConnected) return clearInterval(apiTimer);
+      if (document.hidden || el.offsetParent === null) return;
+      busy = true;
+      try {
+        for (const key of API_SERVICES) {
+          const card = wrap.querySelector(`[data-api="${key}"]`);
+          if (!card?.isConnected) break;
+          try {
+            const s = await api(`/dashboard/api-usage/${key}`, {}, 0, { timeoutMs: 12000 });
+            card.innerHTML = apiCardBody(s);
+          } catch (err) {
+            card.innerHTML = `<header><h3>${esc(key)}</h3>${badge('UNAVAILABLE', 'bad')}</header><p class="muted">${esc(err?.message || err)}</p>`;
+          }
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    wrap.querySelector('#api-cards-refresh').onclick = refreshAll;
+    refreshAll();
+    apiTimer = setInterval(refreshAll, API_REFRESH_MS);
+  }
+
   window.loadDashboard = async function loadDashboard() {
     const el = document.getElementById('page-dashboard');
     await runPage(
@@ -663,6 +823,8 @@
           </section>
 
           ${spendShell()}
+
+          ${apiShell()}
 
           <section class="d3-row">
             <article class="d3-card d3-wide">
@@ -731,6 +893,7 @@
           </section>`;
 
         startAiSpend(el);
+        startApiCards(el);
         el.querySelector('[data-goto="analytics"]')?.addEventListener('click', () => showPage('analytics'));
         el.querySelectorAll('[data-goto-users]').forEach((b) => b.addEventListener('click', () => showPage('users')));
         el.querySelectorAll('[data-goto-analytics]').forEach((b) => b.addEventListener('click', () => showPage('analytics')));

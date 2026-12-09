@@ -57,12 +57,25 @@ function normalizeElement(el, originLat, originLon) {
   };
 }
 
+/** Each map lookup is counted on Admin → Dashboard (OpenStreetMap services are free). */
+function trackMap(kind, ok, status, startedAt, detail) {
+  require('./apiUsage').recordApiCall('maps', { kind, ok, status, units: 1, latencyMs: Date.now() - startedAt, detail });
+}
+
 async function fetchOverpassQuery(query) {
-  const res = await fetch(OVERPASS_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `data=${encodeURIComponent(query)}`,
-  });
+  const startedAt = Date.now();
+  let res;
+  try {
+    res = await fetch(OVERPASS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `data=${encodeURIComponent(query)}`,
+    });
+  } catch (err) {
+    trackMap('nearby search (Overpass)', false, 0, startedAt, err.message);
+    throw err;
+  }
+  trackMap('nearby search (Overpass)', res.ok, res.status, startedAt);
 
   if (!res.ok) {
     throw new Error(`Map service error (${res.status})`);
@@ -137,10 +150,18 @@ async function geocodePlace(place) {
   const lookup = async (countryCodes) => {
     const params = new URLSearchParams({ q, format: 'jsonv2', limit: '1', 'accept-language': 'en' });
     if (countryCodes) params.set('countrycodes', countryCodes);
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-      headers: { 'User-Agent': 'eHealthAI-facility-finder/1.0', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12000),
-    });
+    const startedAt = Date.now();
+    let res;
+    try {
+      res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+        headers: { 'User-Agent': 'eHealthAI-facility-finder/1.0', Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch (err) {
+      trackMap('place lookup (Nominatim)', false, 0, startedAt, err.message);
+      throw err;
+    }
+    trackMap('place lookup (Nominatim)', res.ok, res.status, startedAt);
     if (!res.ok) throw new Error(`Map search error (${res.status})`);
     const rows = await res.json();
     const r = rows?.[0];

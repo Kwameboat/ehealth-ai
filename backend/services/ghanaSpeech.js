@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { getDefaultDataPath } = require('../db/resolveDbPath');
 const { getKhayaApiKey } = require('./settings');
+const { recordApiCall } = require('./apiUsage');
 
 /**
  * Khaya API (api.khaya.ai): POST {text, language, format, speaker_id} with
@@ -199,11 +200,16 @@ async function callKhaya(text, language, voice) {
     else headers.Authorization = `Bearer ${key}`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60_000);
+    const startedAt = Date.now();
+    const track = (status) =>
+      recordApiCall('khaya', { kind: `speech out (${language})`, ok: status === 200, status, units: text.length, latencyMs: Date.now() - startedAt, detail: `${text.length} characters` });
     try {
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
       const buf = Buffer.from(await res.arrayBuffer());
+      track(res.status);
       return { status: res.status, buf, type: res.headers.get('content-type') || '' };
     } catch (err) {
+      track(0);
       // Timed out or could not connect: treated like a 5xx and retried.
       return { status: 0, buf: Buffer.alloc(0), type: '', timedOut: err.name === 'AbortError' };
     } finally {
@@ -315,6 +321,13 @@ async function transcribe(audio, mimeType, lang) {
   const attempt = async () => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60_000);
+    const startedAt = Date.now();
+    let tracked = false;
+    const track = (status) => {
+      if (tracked) return; // one record per request, even if reading the reply fails later
+      tracked = true;
+      recordApiCall('khaya', { kind: `speech to text (${language})`, ok: status === 200, status, units: audio.length, latencyMs: Date.now() - startedAt, detail: `${Math.round(audio.length / 1024)} KB of audio` });
+    };
     try {
       const res = await fetch(`${ASR_URL}?language=${encodeURIComponent(language)}`, {
         method: 'POST',
@@ -322,6 +335,7 @@ async function transcribe(audio, mimeType, lang) {
         body: audio,
         signal: ctrl.signal,
       });
+      track(res.status);
       const txt = await res.text();
       let json = null;
       try {
@@ -331,6 +345,7 @@ async function transcribe(audio, mimeType, lang) {
       }
       return { status: res.status, json, txt };
     } catch (err) {
+      track(0);
       return { status: 0, json: null, txt: '', timedOut: err.name === 'AbortError' };
     } finally {
       clearTimeout(timer);

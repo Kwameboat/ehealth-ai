@@ -237,11 +237,21 @@ async function sendFcm(device, payload) {
     android: { priority: 'HIGH', ttl: payload.ring === '1' || payload.ring === true ? `${RING_SECONDS}s` : '86400s' },
   };
   const base = process.env.FCM_API_BASE || 'https://fcm.googleapis.com'; // overridable for tests
-  const res = await fetch(`${base}/v1/projects/${sa.project_id}/messages:send`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${await fcmAccessToken(sa)}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
-  });
+  const startedAt = Date.now();
+  const track = (ok, status, detail) =>
+    require('./apiUsage').recordApiCall('push', { kind: 'Android (Firebase)', ok, status, units: 1, latencyMs: Date.now() - startedAt, detail });
+  let res;
+  try {
+    res = await fetch(`${base}/v1/projects/${sa.project_id}/messages:send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await fcmAccessToken(sa)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    });
+  } catch (err) {
+    track(false, 0, err.message);
+    throw err;
+  }
+  track(res.ok, res.status, res.ok ? '' : `HTTP ${res.status}`);
   if (res.ok) return;
   const body = await res.json().catch(() => ({}));
   const code = JSON.stringify(body?.error?.details || '') + (body?.error?.status || '');
@@ -261,14 +271,19 @@ async function sendWebPush(device, payload) {
     keys = {};
   }
   const ring = payload.ring === true;
+  const startedAt = Date.now();
+  const track = (ok, status, detail) =>
+    require('./apiUsage').recordApiCall('push', { kind: 'Browser (Web Push)', ok, status, units: 1, latencyMs: Date.now() - startedAt, detail });
   try {
-    await webpush.sendNotification({ endpoint: device.token, keys }, JSON.stringify(payload), {
+    const r = await webpush.sendNotification({ endpoint: device.token, keys }, JSON.stringify(payload), {
       TTL: ring ? RING_SECONDS : 86400,
       urgency: 'high',
       topic: payload.id ? String(payload.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 32) : undefined,
       vapidDetails: { subject: vapidSubject(), publicKey, privateKey },
     });
+    track(true, r?.statusCode || 201);
   } catch (err) {
+    track(false, err?.statusCode || 0, err?.message);
     if (err?.statusCode === 404 || err?.statusCode === 410) {
       await dropDevice(device.id);
       return;

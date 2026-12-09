@@ -1103,3 +1103,28 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 /* One-time password reset code shown to support */
 .reset-code-box { margin-top: 12px; padding: 14px; border-radius: 12px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35); text-align: center; }
 .reset-code { font: 700 1.9rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; margin-bottom: 6px; user-select: all; }
+
+/* Other API services: one card each */
+.api-cards { margin-top: 20px; }
+.api-cards-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.api-cards-head h3 { font-size: 1.05rem; }
+.api-cards-head p { font-size: 0.82rem; margin: 4px 0 0; }
+.api-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.api-card { margin-bottom: 0; min-width: 0; }
+.api-card > p { margin: 0; font-size: 0.85rem; }
+.api-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.api-figs .ai-spend-fig strong { font-size: 1.2rem; }
+.api-figs .ai-spend-fig:first-child strong { color: #4cd7f6; }
+.api-mini { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.api-mini .ai-spend-fig strong { font-size: 1.05rem; color: #34d399; }
+.api-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.api-kind { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background: #131b2e; border: 1px solid var(--border); }
+.api-ok { color: #34d399; }
+.api-bad { color: #f87171; }
+.api-detail { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1300px) {
+  .api-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .api-figs, .api-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

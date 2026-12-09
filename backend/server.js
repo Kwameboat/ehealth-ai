@@ -474,6 +474,9 @@ function onListen() {
   const { pruneAiCosts } = require('./services/aiCost');
   setTimeout(pruneAiCosts, 90 * 1000).unref();
   setInterval(pruneAiCosts, 24 * 3600 * 1000).unref();
+  const { pruneApiCalls } = require('./services/apiUsage');
+  setTimeout(pruneApiCalls, 120 * 1000).unref();
+  setInterval(pruneApiCalls, 24 * 3600 * 1000).unref();
 }
 
 // Automatic encrypted database backups (see services/backup.js and COOLIFY.md).

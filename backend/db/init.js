@@ -706,6 +706,7 @@ async function initDatabase() {
     await require('../services/notifications').ensureNotificationTables();
     await ensurePasswordResetTable();
     await require('../services/aiCost').ensureAiCostTable();
+    await require('../services/apiUsage').ensureApiUsageTable();
     if (pg) {
       // First start on PostgreSQL: bring over everything from the old database file, or
       // install a backup waiting to be restored. Before the defaults below are added.

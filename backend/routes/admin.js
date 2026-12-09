@@ -205,6 +205,20 @@ router.get('/dashboard/ai-spend', async (req, res) => {
   }
 });
 
+/** The other outside services, one card each: GET /dashboard/api-usage/:service. */
+router.get('/dashboard/api-usage', (req, res) => {
+  const { SERVICES } = require('../services/apiUsage');
+  res.json({ services: Object.entries(SERVICES).map(([key, s]) => ({ key, name: s.name })) });
+});
+
+router.get('/dashboard/api-usage/:service', async (req, res) => {
+  try {
+    res.json(await require('../services/apiUsage').serviceSummary(req.params.service));
+  } catch (err) {
+    res.status(err.status || 503).json({ error: { message: err.status === 404 ? 'Unknown service' : 'Usage is unavailable right now', detail: err.message } });
+  }
+});
+
 router.get('/dashboard', async (req, res) => {
   try {
     const fresh = getFreshCache();

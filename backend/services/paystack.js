@@ -10,15 +10,28 @@ async function paystackRequest(path, options = {}) {
     err.status = 503;
     throw err;
   }
-  const res = await fetch(`${PAYSTACK_BASE}${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${secret}`,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-  });
-  const data = await res.json();
+  // Every Paystack API call is counted on Admin → Dashboard (e.g. "transaction verify").
+  const startedAt = Date.now();
+  const kind = path.split('?')[0].split('/').filter(Boolean).slice(0, 2).join(' ') || 'request';
+  const track = (ok, status, detail) =>
+    require('./apiUsage').recordApiCall('paystack', { kind, ok, status, latencyMs: Date.now() - startedAt, detail });
+  let res;
+  let data;
+  try {
+    res = await fetch(`${PAYSTACK_BASE}${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+    data = await res.json();
+  } catch (err) {
+    track(false, res?.status || 0, err.message);
+    throw err;
+  }
+  track(!!data.status, res.status, data.status ? '' : data.message);
   if (!data.status) {
     const err = new Error(data.message || 'Paystack request failed');
     err.status = 400;

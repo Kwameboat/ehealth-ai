@@ -522,7 +522,22 @@ async function completeHomeVisitPayment(reference, paystackData) {
   if (!isPaystackSuccess(paystackData)) throw httpError(400, 'Payment was not successful');
   const paid = Number(paystackData?.amount) || 0;
   if (paid > 0 && paid < v.amount_kobo) throw httpError(400, 'Paid amount does not match the visit fee');
-  await db.run(`UPDATE home_visits SET payment_status = 'paid', payment_method = 'paystack', updated_at = ? WHERE id = ?`, now(), v.id);
+  const claim = await db.run(
+    `UPDATE home_visits SET payment_status = 'paid', payment_method = 'paystack', updated_at = ? WHERE id = ? AND payment_status <> 'paid'`,
+    now(),
+    v.id
+  );
+  if (!claim.changes) return { visit: await getVisit(v.id), alreadyCompleted: true };
+  // The fee Paystack took (verify reply `fees`, smallest currency unit), for Admin → Dashboard.
+  if (paystackData?.fees != null) {
+    require('./apiUsage').recordApiCall('paystack_fee', {
+      kind: 'home visit',
+      units: paid / 100,
+      cost: Number(paystackData.fees) / 100,
+      currency: String(paystackData.currency || 'GHS').toUpperCase(),
+      detail: reference,
+    });
+  }
   return { visit: await getVisit(v.id), alreadyCompleted: false };
 }
 
