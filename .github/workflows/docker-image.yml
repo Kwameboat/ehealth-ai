@@ -68,7 +68,7 @@ jobs:
             echo "::notice::COOLIFY_URL, COOLIFY_APP_UUID or COOLIFY_TOKEN not set; image pushed, deploy it from Coolify."
             exit 0
           fi
-          code=$(curl -sS --retry 3 --retry-delay 10 --max-time 60 -o resp.json -w '%{http_code}' \
+          code=$(curl -sS --retry 3 --retry-delay 10 --max-time 60 -X POST -o resp.json -w '%{http_code}' \
             -H "Authorization: Bearer $COOLIFY_TOKEN" -H "Accept: application/json" \
             "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_APP_UUID}&force=false")
           echo "Coolify answered HTTP $code:"; cat resp.json; echo
