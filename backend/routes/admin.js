@@ -193,6 +193,18 @@ router.use('/admins', require('./adminTeam'));
 router.use('/whatsapp', whatsappAdminRouter);
 router.use('/home-visits', require('./adminHomeVisits'));
 
+/** What OpenRouter is charging for the AI: its own key totals plus each request's exact cost. */
+router.get('/dashboard/ai-spend', async (req, res) => {
+  try {
+    const { spendSummary } = require('../services/aiCost');
+    const summary = await spendSummary(getOpenRouterApiKey(), { fresh: req.query.fresh === '1' });
+    res.json({ ...summary, provider: getAiProvider() });
+  } catch (err) {
+    console.error('AI spend error:', err.message);
+    res.status(503).json({ error: { message: 'AI spend is unavailable right now', detail: err.message } });
+  }
+});
+
 router.get('/dashboard', async (req, res) => {
   try {
     const fresh = getFreshCache();

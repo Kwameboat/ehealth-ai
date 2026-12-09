@@ -469,6 +469,13 @@ function onListen() {
   setInterval(pruneActivity, 24 * 3600 * 1000).unref();
 }
 
+// Keep the per-request AI cost log (Admin → Dashboard → OpenRouter spend) to about 13 months.
+{
+  const { pruneAiCosts } = require('./services/aiCost');
+  setTimeout(pruneAiCosts, 90 * 1000).unref();
+  setInterval(pruneAiCosts, 24 * 3600 * 1000).unref();
+}
+
 // Automatic encrypted database backups (see services/backup.js and COOLIFY.md).
 require('./services/backup').startBackupScheduler();
 require('./services/notifications').startReminderScheduler();

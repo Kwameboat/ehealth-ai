@@ -462,6 +462,143 @@
       .join('')}</div>`;
   }
 
+  // ---------- OpenRouter AI spend (live) ----------
+  // Exact charges from OpenRouter: its own key totals (/api/v1/key) and each request's usage.cost.
+
+  const SPEND_REFRESH_MS = 10_000;
+  let spendTimer = null;
+
+  function usd(v) {
+    if (v == null || !Number.isFinite(Number(v))) return '—';
+    const n = Number(v);
+    if (n === 0) return '$0.00';
+    // OpenRouter charges fractions of a cent per request: show them in full (up to 8 decimals).
+    const digits = Math.abs(n) >= 1 ? 6 : 8;
+    return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: digits })}`;
+  }
+
+  function ago(iso) {
+    const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+
+  const shortModel = (m) => esc(String(m || 'unknown').replace(/^[^/]+\//, ''));
+
+  function spendShell() {
+    return `
+      <section class="d3-card ai-spend" id="ai-spend">
+        <header>
+          <div>
+            <h3>OpenRouter AI Spend <span class="d3-badge d3-badge-ok ai-spend-live"><span class="d3-dot d3-dot-green"></span>LIVE</span></h3>
+            <p class="muted">What OpenRouter is charging for the AI, in US dollars. Updates every ${SPEND_REFRESH_MS / 1000} seconds.</p>
+          </div>
+          <div class="ai-spend-actions">
+            <span class="muted" id="ai-spend-updated"></span>
+            <button type="button" class="d3-chip" id="ai-spend-refresh">Refresh</button>
+          </div>
+        </header>
+        <div id="ai-spend-body"><p class="muted">Asking OpenRouter…</p></div>
+      </section>`;
+  }
+
+  function spendBody(s) {
+    const a = s.account || {};
+    const app = s.app || {};
+    if (s.provider !== 'openrouter' && a.error) {
+      return `<p class="muted">The AI is not running through OpenRouter (provider: ${esc(s.provider || 'none')}), so there is no OpenRouter spend to show.</p>`;
+    }
+    const fig = (label, value, sub = '') =>
+      `<div class="ai-spend-fig"><span class="d3-label">${label}</span><strong>${usd(value)}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    const limit =
+      a.limit != null
+        ? fig('Key limit left', a.limitRemaining, `of ${usd(a.limit)}${a.limitReset ? ` · resets ${esc(a.limitReset)}` : ''}`)
+        : fig('Key limit left', null, 'No limit set on this key');
+    const last = (app.recent || [])[0];
+    const t = app.today || {};
+    const rows = (app.recent || [])
+      .map(
+        (r) => `<tr>
+          <td>${esc(new Date(r.at).toLocaleTimeString())}</td>
+          <td title="${esc(r.model)}">${shortModel(r.model)}</td>
+          <td>${esc(r.kind || '')}</td>
+          <td class="num">${fmt(r.promptTokens)}${r.cachedTokens ? ` <small>(${fmt(r.cachedTokens)} cached)</small>` : ''}</td>
+          <td class="num">${fmt(r.completionTokens)}</td>
+          <td class="num"><strong>${usd(r.costUsd)}</strong></td>
+        </tr>`
+      )
+      .join('');
+    return `
+      ${a.error ? `<p class="ai-spend-warn">${a.stale ? 'Showing the last figures OpenRouter sent. ' : ''}Could not reach OpenRouter: ${esc(a.error)}</p>` : ''}
+      <div class="ai-spend-grid">
+        ${fig('Charged today (UTC)', a.usageDaily, 'OpenRouter\'s figure for this key')}
+        ${fig('This week', a.usageWeekly, 'Monday–Sunday, UTC')}
+        ${fig('This month', a.usageMonthly, 'UTC calendar month')}
+        ${fig('All time', a.usageTotal, a.label ? `Key: ${esc(a.label)}` : '')}
+        ${limit}
+      </div>
+      <div class="ai-spend-row">
+        <div>
+          <span class="d3-label">Latest AI request</span>
+          ${
+            last
+              ? `<p><strong class="ai-spend-big">${usd(last.costUsd)}</strong> · ${shortModel(last.model)} · ${fmt(last.promptTokens)} in / ${fmt(last.completionTokens)} out tokens · <span data-ago="${esc(last.at)}">${ago(last.at)}</span></p>`
+              : '<p class="muted">No AI requests recorded yet. The next one shows here with its exact cost.</p>'
+          }
+        </div>
+        <div>
+          <span class="d3-label">Recorded by this app</span>
+          <p>Today ${usd(t.costUsd)} over ${fmt(t.requests)} requests${app.avgCostToday != null ? ` · ${usd(app.avgCostToday)} per request` : ''}</p>
+          <p class="muted">Last hour ${usd(app.lastHour?.costUsd)} (${fmt(app.lastHour?.requests)}) · last 24h ${usd(app.last24h?.costUsd)} (${fmt(app.last24h?.requests)}) · this month ${usd(app.month?.costUsd)}</p>
+        </div>
+      </div>
+      ${
+        rows
+          ? `<div class="ai-spend-table-wrap"><table class="ai-spend-table">
+              <thead><tr><th>Time</th><th>Model</th><th>Type</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Charged</th></tr></thead>
+              <tbody>${rows}</tbody></table></div>`
+          : ''
+      }
+      ${
+        (app.byModelToday || []).length > 1
+          ? `<p class="muted">Today by model: ${app.byModelToday.map((m) => `${shortModel(m.model)} ${usd(m.costUsd)} (${fmt(m.requests)})`).join(' · ')}</p>`
+          : ''
+      }
+      <p class="muted ai-spend-note">Every amount is what OpenRouter actually charged, not an estimate. The top figures are OpenRouter's own totals for this API key, so they also include any other app using the same key. "Recorded by this app" adds up the exact cost OpenRouter returned with each request made here.</p>`;
+  }
+
+  function startAiSpend(el) {
+    clearInterval(spendTimer);
+    const card = el.querySelector('#ai-spend');
+    if (!card) return;
+    const body = card.querySelector('#ai-spend-body');
+    const updated = card.querySelector('#ai-spend-updated');
+    let busy = false;
+    const refresh = async (fresh = false) => {
+      if (busy) return;
+      if (!card.isConnected) return clearInterval(spendTimer);
+      if (document.hidden || el.offsetParent === null) return;
+      busy = true;
+      try {
+        const s = await api(`/dashboard/ai-spend${fresh ? '?fresh=1' : ''}`, {}, 0, { timeoutMs: 12000 });
+        body.innerHTML = spendBody(s);
+        updated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        updated.textContent = `Update failed: ${err?.message || err}`;
+      } finally {
+        busy = false;
+      }
+    };
+    card.querySelector('#ai-spend-refresh').onclick = () => refresh(true);
+    refresh();
+    spendTimer = setInterval(() => {
+      refresh();
+      card.querySelectorAll('[data-ago]').forEach((n) => (n.textContent = ago(n.dataset.ago)));
+    }, SPEND_REFRESH_MS);
+  }
+
   window.loadDashboard = async function loadDashboard() {
     const el = document.getElementById('page-dashboard');
     await runPage(
@@ -524,6 +661,8 @@
               <p class="muted">${fmt(stats.pointsDebitedToday)} pts spent today · ${fmt(stats.usageToday)} AI requests</p>
             </article>
           </section>
+
+          ${spendShell()}
 
           <section class="d3-row">
             <article class="d3-card d3-wide">
@@ -591,6 +730,7 @@
             <div class="event-list">${renderEvents(data.recentUsage || [], stats)}</div>
           </section>`;
 
+        startAiSpend(el);
         el.querySelector('[data-goto="analytics"]')?.addEventListener('click', () => showPage('analytics'));
         el.querySelectorAll('[data-goto-users]').forEach((b) => b.addEventListener('click', () => showPage('users')));
         el.querySelectorAll('[data-goto-analytics]').forEach((b) => b.addEventListener('click', () => showPage('analytics')));

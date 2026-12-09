@@ -7,6 +7,7 @@
  * chat completions API and back, so every caller works unchanged.
  */
 const { postJson } = require('./httpsJson');
+const { costFromResponse, recordAiCost } = require('./aiCost');
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
@@ -179,6 +180,7 @@ async function callOpenRouter(contents, opts = {}) {
   };
 
   let res;
+  const startedAt = Date.now();
   try {
     res = await postJson(OPENROUTER_URL, payload, opts.timeoutMs || 30_000, headers);
   } catch (err) {
@@ -196,6 +198,15 @@ async function callOpenRouter(contents, opts = {}) {
     err.status = code;
     err.aiConfigError = [401, 402, 403].includes(code) || (code === 400 && /model/i.test(detail));
     throw err;
+  }
+  // The exact amount OpenRouter charged for this request (usage.cost, USD), for Admin → Dashboard.
+  const cost = costFromResponse(data);
+  if (cost) {
+    recordAiCost({
+      ...cost,
+      kind: media ? 'vision' : opts.webSearch ? 'web' : 'chat',
+      latencyMs: Date.now() - startedAt,
+    });
   }
   return toGeminiResponse(data);
 }
