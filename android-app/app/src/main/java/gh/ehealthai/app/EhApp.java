@@ -9,5 +9,6 @@ public class EhApp extends Application {
         super.onCreate();
         Push.createChannels(this);
         Push.initFromSaved(this);
+        UpdateJob.schedule(this); // background update checks, like the Play Store
     }
 }

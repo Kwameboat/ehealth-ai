@@ -1,10 +1,10 @@
 {
   "packageName": "gh.ehealthai.app",
-  "versionName": "1.5.0",
-  "versionCode": 6,
+  "versionName": "1.6.0",
+  "versionCode": 7,
   "hostName": "ehealth.77.216.159.71.sslip.io",
   "sha256CertFingerprints": ["80:40:27:87:74:72:1F:BE:16:6F:0C:A8:BE:AE:6D:16:71:50:FE:4E:99:94:9A:84:E5:4E:55:73:67:E5:EE:B3"],
-  "apkSha256": "747f85ada54392f2b5c471efd739705c8bb90bc2b833ab9c4b9a4396c6cb0a3f",
-  "size": 707691,
-  "builtAt": "2026-12-09T15:51:51Z"
+  "apkSha256": "0155fe8f17e8ae71de21be0658922bba216aed1b0240081903cd0dd33f040230",
+  "size": 714205,
+  "builtAt": "2026-12-10T22:03:56Z"
 }

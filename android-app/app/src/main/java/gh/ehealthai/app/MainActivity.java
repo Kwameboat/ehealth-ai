@@ -167,6 +167,8 @@ public class MainActivity extends Activity {
 
         registerDownloads();
         setUpBack();
+        // App updates: the site's banner (AndroidAppUpdate.jsx) follows every change.
+        Updater.get(this).setListener(this::sendUpdateState);
 
         active = this;
         if (savedInstanceState != null && web.restoreState(savedInstanceState) != null) {
@@ -180,6 +182,11 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent.getBooleanExtra("eh_update", false)) {
+            // Tapped "update ready": install it now (Android asks "Update?" if it needs to).
+            Updater.get(this).updateNow();
+            return;
+        }
         if (intent.hasExtra("eh_notif")) {
             // Tapped a notification while the app was already open: show that alert.
             Push.cancelRinging(this);
@@ -203,6 +210,24 @@ public class MainActivity extends Activity {
         if (web != null) web.onResume();
         onScreen = true;
         Push.cancelRinging(this); // opening the app stops any ringing
+        Updater u = Updater.get(this);
+        if (getIntent() != null && getIntent().getBooleanExtra("eh_update", false)) {
+            getIntent().removeExtra("eh_update");
+            u.updateNow(); // opened from the "update ready" notification
+        } else {
+            u.onResumed(); // back from "Install unknown apps" → carry on; otherwise check (hourly)
+        }
+    }
+
+    /** True while the app is on screen: background updates wait so they don't close it mid-use. */
+    static boolean isOnScreen() {
+        MainActivity a = active;
+        return a != null && a.onScreen;
+    }
+
+    private void sendUpdateState() {
+        if (web == null) return;
+        web.evaluateJavascript("window.__ehUpdate&&window.__ehUpdate(" + Updater.get(this).stateJson() + ")", null);
     }
 
     @Override
@@ -941,6 +966,11 @@ public class MainActivity extends Activity {
             toast("For your safety, app updates only come from eHealth AI.");
             return;
         }
+        if (apk) {
+            // The app's own update: download, verify and install in the app (Updater.java).
+            Updater.get(this).updateNow();
+            return;
+        }
         try {
             DownloadManager.Request r = new DownloadManager.Request(uri);
             String cookie = CookieManager.getInstance().getCookie(url);
@@ -1492,6 +1522,26 @@ public class MainActivity extends Activity {
             File f = pendingPhotoFile();
             String head = readPendingPhoto();
             if (head.isEmpty() || head.startsWith(id + "\n")) f.delete();
+        }
+
+        /** App updates (Updater.java): current state as JSON, see AndroidAppUpdate.jsx. */
+        @JavascriptInterface
+        public String updateState() {
+            return Updater.get(MainActivity.this).stateJson();
+        }
+
+        @JavascriptInterface
+        public void updateCheck() {
+            main.post(() -> {
+                if (onSiteNow()) Updater.get(MainActivity.this).checkSoon(true);
+            });
+        }
+
+        @JavascriptInterface
+        public void updateNow() {
+            main.post(() -> {
+                if (onSiteNow()) Updater.get(MainActivity.this).updateNow();
+            });
         }
 
         @JavascriptInterface
