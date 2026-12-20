@@ -743,7 +743,7 @@ function bindPrivacyDetail(user) {
   document.getElementById('pv-reset-code-btn')?.addEventListener('click', () => {
     openModal(
       'Give a password reset code?',
-      `<p>For a patient who forgot their password and cannot get the code by text message.</p>
+      `<p>For a patient who forgot their password and cannot get the code by email or text message.</p>
        <p><strong>First check it is really ${escapeHtml(user.fullName || user.email)}</strong>: call the phone number on
         the account, or ask for details only they know. Never give a code to someone who only says who they are.</p>
        <p class="muted" style="font-size:0.82rem">The code works once, for 24 hours. In the app they tap

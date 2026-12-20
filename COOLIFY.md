@@ -76,6 +76,11 @@ defined. Fill in the variables Coolify lists, set the domain on the `ehealth` se
 | `PG_SCHEMA` | with Supabase | Keep the app's tables in this schema (e.g. `ehealth`) instead of `public`. **Required on Supabase.** |
 | `PG_SSL` | | `require` for an encrypted connection to a database on another server or a cloud service. |
 | `PG_POOL_MAX` | | Database connections per app copy (default 15). Keep the total under PostgreSQL's `max_connections` (100 by default). |
+| `SMTP_HOST` / `SMTP_PORT` | for password reset | Mail server that sends reset codes by email, e.g. `smtp.gmail.com` and `587`. See *Password reset* below. |
+| `SMTP_USER` / `SMTP_PASS` | for password reset | Login for that mail server (for Gmail: the address and an *app password*). |
+| `SMTP_SECURE` | | `true` for port 465. Picked automatically from the port. |
+| `RESEND_API_KEY` | | Instead of SMTP: an API key from [Resend](https://resend.com). |
+| `EMAIL_FROM` | for password reset | Sender, e.g. `eHealth AI <no-reply@yourdomain.com>`. Defaults to `SMTP_USER`. |
 | `SMS_PROVIDER` | for password reset | `arkesel` or `hubtel`. Can be left out: picked from whichever keys are set. |
 | `ARKESEL_API_KEY` | for password reset | From your [Arkesel](https://arkesel.com) dashboard → API keys (SMS API v2). |
 | `HUBTEL_CLIENT_ID` / `HUBTEL_CLIENT_SECRET` | for password reset | Hubtel SMS API keys, if you use Hubtel instead of Arkesel. |
@@ -201,12 +206,28 @@ service: set `DATABASE_URL` in Coolify to override it.
 ### Password reset
 
 Patients tap **Forgot password?** on the sign-in screen and enter their email or phone number. A
-6-digit code is texted to the phone on their account (works 15 minutes; 5 wrong tries and it stops
-working). Entering it with a new password signs them in and signs the account out on every other phone.
+6-digit code is emailed to the address on their account, and also texted to their phone when SMS is
+set up (works 15 minutes; 5 wrong tries and it stops working). Entering it with a new password signs
+them in and signs the account out on every other phone.
 
-- Set `ARKESEL_API_KEY` (or the Hubtel keys) so codes go by SMS. Without SMS, codes go by WhatsApp
-  if the WhatsApp bot is connected.
-- With neither, or for a patient without a phone on their account: in **Admin → Patients**, open the
+**Email (recommended: every account has an email address).** Add one of these in Coolify →
+Environment Variables, then redeploy:
+
+| Service | Variables |
+|---|---|
+| Gmail / Google Workspace | `SMTP_HOST=smtp.gmail.com` `SMTP_PORT=587` `SMTP_USER=you@gmail.com` `SMTP_PASS=<16-letter app password>` (Google Account → Security → 2-Step Verification → App passwords) |
+| Zoho Mail | `SMTP_HOST=smtp.zoho.com` `SMTP_PORT=465` `SMTP_USER=…` `SMTP_PASS=…` |
+| Brevo (free 300/day) | `SMTP_HOST=smtp-relay.brevo.com` `SMTP_PORT=587` `SMTP_USER=<Brevo SMTP login>` `SMTP_PASS=<SMTP key>` `EMAIL_FROM=eHealth AI <no-reply@yourdomain.com>` |
+| Resend (over HTTPS) | `RESEND_API_KEY=…` `EMAIL_FROM=eHealth AI <no-reply@yourdomain.com>` (domain verified in Resend) |
+
+Gmail allows about 500 emails a day; for many users, use Brevo or Resend with your own domain so
+emails do not land in spam. The server log shows `[password-reset] code not delivered: …` when
+sending fails (wrong password, blocked port).
+
+**SMS (optional).** Set `ARKESEL_API_KEY` (or the Hubtel keys) so codes are also texted. Without SMS,
+texts go by WhatsApp if the WhatsApp bot is connected.
+
+- When nothing is set up, or a patient cannot get the code: in **Admin → Patients**, open the
   patient and click **Password reset code**. Check it is really them first (call the number on the
   account). The 8-character code works once, for 24 hours; they enter it under *I already have a code*.
 - Changing the password in Account also signs out the other phones. Suspending a patient in the admin

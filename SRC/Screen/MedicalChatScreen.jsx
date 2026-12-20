@@ -268,7 +268,7 @@ export default function MedicalChatScreen({ navigation, route }) {
     }
 
     setIsLoading(true);
-    setTypingLabel(attachmentsToSend.length ? 'Agyenim is looking at your file…' : 'Agyenim is typing…');
+    setTypingLabel(attachmentsToSend.length ? 'FOHA is looking at your file…' : 'FOHA is typing…');
     setFailedPayload(null);
 
     try {
@@ -531,7 +531,7 @@ export default function MedicalChatScreen({ navigation, route }) {
               <View style={[styles.typing, { paddingHorizontal: r.horizontalPadding }]}>
                 <View style={styles.typingRow}>
                   <LogoLoader size={22} ring={false} style={{ marginRight: 8 }} />
-                  <Text style={styles.typingText}>{typingLabel || 'Agyenim is thinking…'}</Text>
+                  <Text style={styles.typingText}>{typingLabel || 'FOHA is thinking…'}</Text>
                 </View>
               </View>
             )}

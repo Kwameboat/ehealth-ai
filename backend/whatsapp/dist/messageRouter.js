@@ -268,7 +268,7 @@ async function processIncomingMessage(deps, config, parsed) {
                 const history = conversationHistory.get((0, phone_1.normalizePhone)(phone)) || [];
                 reply = await (0, gemini_1.analyzeText)(apiKey, config.systemPrompt, text, history);
                 pushHistory(phone, `User: ${text}`);
-                pushHistory(phone, `Agyenim: ${reply.slice(0, 200)}`);
+                pushHistory(phone, `FOHA: ${reply.slice(0, 200)}`);
             }
         }
         else if (parsed.kind === 'audio' && parsed.mediaMessage) {

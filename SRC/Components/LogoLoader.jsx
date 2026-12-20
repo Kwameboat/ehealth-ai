@@ -13,7 +13,7 @@ const TEAL = '#14B8A6';
  * pulse waves on every beat, inside a turning two-colour ring.
  *
  * <LogoLoader />                        — 56 px, centred
- * <LogoLoader size={24} ring={false} /> — small, inline (e.g. "Agyenim is typing…")
+ * <LogoLoader size={24} ring={false} /> — small, inline (e.g. "FOHA is typing…")
  * <LogoLoader label="Loading visits…" />
  */
 export default function LogoLoader({ size = 56, ring = true, label, color = '#0052D4', labelColor, style }) {

@@ -72,7 +72,7 @@ const AuthScreen = () => {
           <AppLogo size="medium" showTagline />
           <Text style={styles.heading}>{mode === 'login' ? 'Welcome back' : 'Create your account'}</Text>
           <Text style={styles.subtitle}>
-            {mode === 'login' ? 'Sign in to chat with Agyenim and use all health features.' : 'Free to join — you get welcome points to start.'}
+            {mode === 'login' ? 'Sign in to chat with FOHA and use all health features.' : 'Free to join — you get welcome points to start.'}
           </Text>
 
           {mode === 'register' && (

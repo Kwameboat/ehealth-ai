@@ -27,7 +27,7 @@ function buildMeta(history, recommending) {
 
 const LEAK_PATTERNS = [
   /^understood\.?\s*i will ask at most/i,
-  /^you are agyenim,?\s*the (professional|ehealth)/i,
+  /^you are (agyenim|foha),?\s*the (professional|ehealth)/i,
   /conversation style \(strict\)/i,
   /give your final recommendations now/i,
   /internal instruction/i,

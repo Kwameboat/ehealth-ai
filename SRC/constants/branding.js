@@ -1,6 +1,6 @@
 export const APP_NAME = 'eHealth AI';
 export const APP_TAGLINE = 'AI Health Assistance — Not a Doctor';
-export const AI_ASSISTANT_NAME = 'Agyenim';
+export const AI_ASSISTANT_NAME = 'FOHA';
 
 /** First name for dashboard greeting */
 export function getUserFirstName(user) {

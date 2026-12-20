@@ -17,7 +17,7 @@ export const SEO = {
     'eHealth AI | AI Health Assistant — Symptom Checker, Lab Results & Medical Chat (Ghana)',
   shortTitle: 'eHealth AI — AI Health Assistance',
   description:
-    'eHealth AI is your AI health assistant in Ghana. Chat with Agyenim for symptom guidance, analyze lab results, check predefined conditions (fever, chest pain, allergies), medicine recognition, and emergency health info. Not a substitute for a licensed doctor.',
+    'eHealth AI is your AI health assistant in Ghana. Chat with FOHA for symptom guidance, analyze lab results, check predefined conditions (fever, chest pain, allergies), medicine recognition, and emergency health info. Not a substitute for a licensed doctor.',
   keywords: [
     'eHealth AI',
     'AI health assistant Ghana',
@@ -26,7 +26,7 @@ export const SEO = {
     'lab results explanation',
     'telehealth Ghana',
     'health app Ghana',
-    'Agyenim AI doctor assistant',
+    'FOHA AI doctor assistant',
     'online health advice',
     'medical AI',
   ].join(', '),
@@ -84,7 +84,7 @@ export function getStructuredData() {
       description: SEO.description,
       browserRequirements: 'Requires JavaScript. HTTPS.',
       featureList: [
-        'AI health chat with Agyenim',
+        'AI health chat with FOHA',
         'Predefined symptom analysis',
         'Lab results upload and explanation',
         'Medicine recognition',

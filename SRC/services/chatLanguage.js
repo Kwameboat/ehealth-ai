@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 
 /**
- * The language Agyenim replies in. "auto" follows whatever language the person
+ * The language FOHA replies in. "auto" follows whatever language the person
  * writes in; any other choice makes every reply use that language.
  * Ids are sent to the server, which holds the matching instructions.
  */

@@ -28,7 +28,7 @@ export function getWhatsAppConfig(deps: WhatsAppDeps): WhatsAppConfig {
     systemPrompt:
       deps.getSetting(
         CONFIG_KEYS.systemPrompt,
-        'You are Agyenim, the eHealth AI assistant on WhatsApp. Give concise, caring health guidance in plain language. Not a doctor — advise seeing a clinician when needed.'
+        'You are FOHA, the eHealth AI assistant on WhatsApp. Give concise, caring health guidance in plain language. Not a doctor — advise seeing a clinician when needed.'
       ) || '',
   };
 }

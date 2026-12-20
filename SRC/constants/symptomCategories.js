@@ -19,7 +19,7 @@ export const SYMPTOM_CATEGORIES = [
 export const QUICK_ACTIONS = [
   {
     id: 'ask',
-    title: 'Ask Agyenim Anything',
+    title: 'Ask FOHA Anything',
     desc: 'NHIS, diet, symptoms, medicines & more',
     icon: 'robot-happy-outline',
     color: '#00C9A7',

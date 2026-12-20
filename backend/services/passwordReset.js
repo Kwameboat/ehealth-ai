@@ -1,13 +1,14 @@
 /**
  * "Forgot password?" for patients and health workers.
  *
- *  1. The person enters their email or phone number. If an account matches and has a phone,
- *     a 6-digit code goes to that phone by SMS (or WhatsApp), valid 15 minutes.
+ *  1. The person enters their email or phone number. If an account matches, a 6-digit code
+ *     goes to the account's email address (when email is set up, see services/email.js) and
+ *     to its phone by SMS or WhatsApp (when set up), valid 15 minutes.
  *     The answer is the same whether or not an account exists.
  *  2. They enter the code and a new password. Five wrong codes and that code stops working.
  *     Success signs them in, and signs the account out on every other phone.
  *
- * When no SMS or WhatsApp is set up, or the person has no phone on their account, support
+ * When neither email nor SMS/WhatsApp is set up, support
  * can make a one-time code in the admin dashboard (8 letters/numbers, valid 24 hours) and
  * give it to them after checking who they are.
  *
@@ -76,11 +77,21 @@ async function createReset(userId, code, channel, createdBy, expiresMs) {
   return id;
 }
 
+/** Where codes can go right now: 'email' and/or 'phone'. */
+function codeChannels() {
+  const out = [];
+  if (require('./email').emailProvider()) out.push('email');
+  if (require('./sms').textChannels().length > 0) out.push('phone');
+  return out;
+}
+
 async function deliverCode(identifier) {
-  const { sendText } = require('./sms');
-  const canSend = require('./sms').textChannels().length > 0;
+  const channels = codeChannels();
   const user = await findAccount(identifier);
-  if (!user || !Number(user.is_active) || !user.phone || !canSend) return;
+  if (!user || !Number(user.is_active) || !channels.length) return;
+  const toEmail = channels.includes('email') && String(user.email || '').includes('@');
+  const toPhone = channels.includes('phone') && !!user.phone;
+  if (!toEmail && !toPhone) return;
 
   const hourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
   const recent = await db.get(
@@ -91,29 +102,46 @@ async function deliverCode(identifier) {
   if (recent.c >= MAX_CODES_PER_HOUR) return;
 
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  const resetId = await createReset(user.id, code, 'sms', 'self', SMS_CODE_MINUTES * 60 * 1000);
-  const sent = await sendText(
-    user.phone,
-    `Your eHealth AI password reset code is ${code}. It expires in ${SMS_CODE_MINUTES} minutes. Do not share it with anyone.`
-  );
-  if (sent.ok) {
-    await db.run('UPDATE password_resets SET channel = ? WHERE id = ?', sent.channel, resetId);
+  const resetId = await createReset(user.id, code, toEmail ? 'email' : 'sms', 'self', SMS_CODE_MINUTES * 60 * 1000);
+  const sends = [];
+  if (toEmail) {
+    const { sendEmail, resetCodeEmail } = require('./email');
+    const firstName = String(user.full_name || '').trim().split(/\s+/)[0] || '';
+    sends.push(sendEmail(user.email, resetCodeEmail({ name: firstName, code, minutes: SMS_CODE_MINUTES })));
+  }
+  if (toPhone) {
+    sends.push(
+      require('./sms').sendText(
+        user.phone,
+        `Your eHealth AI password reset code is ${code}. It expires in ${SMS_CODE_MINUTES} minutes. Do not share it with anyone.`
+      )
+    );
+  }
+  const results = await Promise.all(sends);
+  const sent = results.filter((r) => r.ok).map((r) => r.channel);
+  for (const r of results) if (!r.ok) console.warn('[password-reset] code not delivered:', r.error);
+  if (sent.length) {
+    await db.run('UPDATE password_resets SET channel = ? WHERE id = ?', sent.join('+'), resetId);
   } else {
     await db.run('UPDATE password_resets SET used_at = ? WHERE id = ?', now(), resetId);
-    console.warn('[password-reset] code not delivered:', sent.error);
   }
 }
 
 /** Step 1. Never says whether an account exists. */
 async function requestCode(identifier) {
-  const { textChannels } = require('./sms');
-  const canSend = textChannels().length > 0;
+  const channels = codeChannels();
+  const canSend = channels.length > 0;
+  const where =
+    channels.length === 2 ? 'its email address and phone number' : channels[0] === 'email' ? 'its email address' : 'its phone number';
   const answer = {
     ok: true,
     canSend,
+    channels,
     message: canSend
-      ? 'If an account matches, a 6-digit code has been sent to its phone number. It works for 15 minutes.'
-      : 'Codes cannot be sent by text message right now. Contact eHealth AI support: they can give you a reset code after checking it is you.',
+      ? `If an account matches, a 6-digit code has been sent to ${where}. It works for 15 minutes.${
+          channels.includes('email') ? ' If you cannot find the email, look in your spam or junk folder.' : ''
+        }`
+      : 'Reset codes cannot be sent right now. Contact eHealth AI support: they can give you a reset code after checking it is you.',
   };
   // Looked up and sent in the background: the reply takes the same time either way.
   deliverCode(identifier).catch((err) => console.warn('[password-reset] could not send a code:', err.message));

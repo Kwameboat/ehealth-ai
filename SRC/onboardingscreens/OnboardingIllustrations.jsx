@@ -42,7 +42,7 @@ export function ChatIllustration({ dark, width = 320 }) {
             <Image source={mark} style={{ width: 22, height: 22 }} resizeMode="contain" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[s.chatName, { color: c.text }]}>Agyenim</Text>
+            <Text style={[s.chatName, { color: c.text }]}>FOHA</Text>
             <View style={s.onlineRow}>
               <View style={s.onlineDot} />
               <Text style={[s.small, { color: c.muted }]}>Online · replies in seconds</Text>

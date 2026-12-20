@@ -26,7 +26,7 @@ export function detectIntent(text: string): UserIntent {
   return 'general';
 }
 
-export const MENU_TEXT = `🏥 *Agyenim Health Menu*
+export const MENU_TEXT = `🏥 *FOHA Health Menu*
 
 1️⃣ Snap a prescription or medicine photo — I'll set reminders
 2️⃣ Ask about *NHIS* coverage

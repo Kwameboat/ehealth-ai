@@ -143,7 +143,7 @@ const MedicineRecognitionScreen = () => {
                 <LogoLoader size={44} />
                 <Text style={[styles.analyzingText, { color: theme.colors.text }]}>Analyzing medication...</Text>
                 <Text style={[styles.analyzingSubtext, { color: theme.colors.textSecondary }]}>
-                  Agyenim AI is reading the label
+                  FOHA is reading the label
                 </Text>
               </View>
             ) : analysisResult ? (

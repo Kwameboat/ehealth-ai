@@ -389,7 +389,7 @@ async function loadWhatsApp() {
         <div class="wa-hero">
           <div class="wa-hero-icon" aria-hidden="true">💬</div>
           <div class="wa-hero-text">
-            <h2>Agyenim on WhatsApp</h2>
+            <h2>FOHA on WhatsApp</h2>
             <p>Manage Evolution API connection, AI routing, health alerts, and broadcast messages to registered patients in Ghana.</p>
           </div>
           ${waConnectionPill(status.enabled, conn.ok, conn.state)}
@@ -494,8 +494,8 @@ async function loadWhatsApp() {
                   <p class="wa-field-hint">Evolution sends this in x-webhook-secret header</p>
                 </div>
                 <div class="wa-field full">
-                  <label for="wa-prompt">Agyenim system prompt</label>
-                  <textarea id="wa-prompt" placeholder="You are Agyenim, the eHealth AI assistant on WhatsApp…"></textarea>
+                  <label for="wa-prompt">FOHA system prompt</label>
+                  <textarea id="wa-prompt" placeholder="You are FOHA, the eHealth AI assistant on WhatsApp…"></textarea>
                 </div>
               </div>
 
@@ -706,7 +706,7 @@ async function loadWhatsApp() {
     const tbody = document.getElementById('wa-logs-body');
     const rows = logs.logs || [];
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="wa-empty"><div class="wa-empty-icon">📭</div><p>No WhatsApp activity yet</p><p style="font-size:0.8rem;margin-top:8px">Messages appear here once users chat with Agyenim</p></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6"><div class="wa-empty"><div class="wa-empty-icon">📭</div><p>No WhatsApp activity yet</p><p style="font-size:0.8rem;margin-top:8px">Messages appear here once users chat with FOHA</p></div></td></tr>`;
     } else {
       tbody.innerHTML = rows
         .map(

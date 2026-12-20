@@ -19,7 +19,7 @@ function getWhatsAppConfig(deps) {
         apiKey: deps.getSetting(CONFIG_KEYS.apiKey, '') || '',
         instanceName: deps.getSetting(CONFIG_KEYS.instanceName, '') || '',
         webhookSecret: deps.getSetting(CONFIG_KEYS.webhookSecret, '') || '',
-        systemPrompt: deps.getSetting(CONFIG_KEYS.systemPrompt, 'You are Agyenim, the eHealth AI assistant on WhatsApp. Give concise, caring health guidance in plain language. Not a doctor — advise seeing a clinician when needed.') || '',
+        systemPrompt: deps.getSetting(CONFIG_KEYS.systemPrompt, 'You are FOHA, the eHealth AI assistant on WhatsApp. Give concise, caring health guidance in plain language. Not a doctor — advise seeing a clinician when needed.') || '',
     };
 }
 function isValidEvolutionBaseUrl(value) {

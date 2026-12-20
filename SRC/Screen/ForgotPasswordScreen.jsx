@@ -24,8 +24,8 @@ import { resetToRoute } from '../utils/navigationHelpers';
 const RESEND_SECONDS = 60;
 
 /**
- * Forgot password: 1) email or phone → a code by SMS; 2) code + new password → signed in.
- * People without SMS can get a code from support ("I have a code").
+ * Forgot password: 1) email or phone → a code by email (and SMS when set up); 2) code + new password → signed in.
+ * People who get no code can get one from support ("I have a code").
  */
 const ForgotPasswordScreen = () => {
   const navigation = useNavigation();
@@ -62,7 +62,7 @@ const ForgotPasswordScreen = () => {
     try {
       const r = await requestPasswordReset(id);
       setCanSend(r.canSend !== false);
-      setInfo(r.message || 'If an account matches, a code has been sent to its phone.');
+      setInfo(r.message || 'If an account matches, a code has been sent to its email address.');
       setStep('code');
       setWait(RESEND_SECONDS);
     } catch (e) {
@@ -117,7 +117,7 @@ const ForgotPasswordScreen = () => {
           {step === 'ask' ? (
             <>
               <Text style={styles.subtitle}>
-                Enter the email or phone number on your account. We'll text a 6-digit code to your phone.
+                Enter the email or phone number on your account. We'll send a 6-digit code to the email address on your account.
               </Text>
               <TextInput
                 style={styles.input}
@@ -140,7 +140,7 @@ const ForgotPasswordScreen = () => {
               <View style={styles.note}>
                 <MaterialCommunityIcons name="lifebuoy" size={18} color={med.primary} />
                 <Text style={styles.noteText}>
-                  No phone on your account, or the text doesn't arrive? Contact eHealth AI support. After checking it is
+                  No code after a few minutes? Look in your email's spam or junk folder. Still nothing? Contact eHealth AI support. After checking it is
                   you, they can give you a one-time code to enter here.
                 </Text>
               </View>

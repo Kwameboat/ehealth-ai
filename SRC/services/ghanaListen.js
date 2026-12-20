@@ -56,7 +56,7 @@ export async function startRecording({ onSpeech, lang } = {}) {
   } catch (err) {
     const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
     throw new Error(
-      denied ? 'Please allow microphone access in your browser to talk to Agyenim.' : 'Could not start the microphone.'
+      denied ? 'Please allow microphone access in your browser to talk to FOHA.' : 'Could not start the microphone.'
     );
   }
 

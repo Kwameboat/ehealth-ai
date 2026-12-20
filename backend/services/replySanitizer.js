@@ -2,7 +2,7 @@
 
 const LEAK_PHRASES = [
   /^understood\.?\s*i will ask at most \d+/i,
-  /^you are agyenim,?\s*the (professional clinical triage|ehealth ai)/i,
+  /^you are (agyenim|foha),?\s*the (professional clinical triage|ehealth ai)/i,
   /conversation style \(strict\)/i,
   /triage flow:/i,
   /critical rules:/i,
@@ -57,7 +57,7 @@ function stripPromptLeakage(text) {
     if (!line) return false;
     // Only drop paragraphs that are clearly our own instructions echoed back,
     // not normal advice that happens to start with "You are…" or "Always…".
-    if (/^you are agyenim\b/i.test(line) && /\b(instructions?|rules?|you must|never reveal)\b/i.test(line)) {
+    if (/^you are (agyenim|foha)\b/i.test(line) && /\b(instructions?|rules?|you must|never reveal)\b/i.test(line)) {
       return false;
     }
     return true;
@@ -66,7 +66,7 @@ function stripPromptLeakage(text) {
   t = paragraphs.join('\n\n').trim();
 
   // If the model echoed the entire configured prompt (long "You are..." block), discard it
-  if (/^you are agyenim/i.test(t) && t.length > 400 && !/\?\s*$/.test(t)) {
+  if (/^you are (agyenim|foha)/i.test(t) && t.length > 400 && !/\?\s*$/.test(t)) {
     const question = t.match(/([^.!?]+\?)\s*$/);
     t = question ? question[1] : 'How can I help with your health today?';
   }

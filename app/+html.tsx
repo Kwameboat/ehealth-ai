@@ -298,7 +298,7 @@ export default function Root({ children }: PropsWithChildren) {
             <p>{SEO.description}</p>
             <h2>Features</h2>
             <ul>
-              <li>AI health chat with Agyenim</li>
+              <li>AI health chat with FOHA</li>
               <li>Predefined symptom checks (fever, chest pain, allergies, and more)</li>
               <li>Lab results photo and PDF analysis</li>
               <li>Medicine recognition and emergency guidance</li>

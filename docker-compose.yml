@@ -24,6 +24,14 @@ services:
       - PG_SCHEMA=${PG_SCHEMA:-}
       - PG_SSL=${PG_SSL:-}
       - PG_POOL_MAX=${PG_POOL_MAX:-15}
+      # Password reset codes by email: SMTP or Resend (see COOLIFY.md).
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM=${EMAIL_FROM:-}
       # Password reset codes by SMS: Arkesel or Hubtel (see COOLIFY.md).
       - SMS_PROVIDER=${SMS_PROVIDER:-}
       - SMS_SENDER_ID=${SMS_SENDER_ID:-eHealthAI}

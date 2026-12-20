@@ -25,7 +25,7 @@ export function LanguageSheet({ visible, onClose, onChanged }) {
         <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]} onPress={() => {}}>
           <View style={styles.handle} />
           <Text style={styles.title}>Reply language</Text>
-          <Text style={styles.sub}>Agyenim will answer in the language you choose. You can type in any language.</Text>
+          <Text style={styles.sub}>FOHA will answer in the language you choose. You can type in any language.</Text>
           <ScrollView style={{ maxHeight: 440 }}>
             {CHAT_LANGUAGES.map((l) => {
               const active = l.id === lang;

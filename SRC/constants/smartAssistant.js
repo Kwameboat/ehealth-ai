@@ -1,7 +1,7 @@
 /** Smart assistant UI — mirrors backend/services/smartIntents.js */
 
 export const SMART_WELCOME = (name) =>
-  `Hi${name ? ` ${name}` : ''}! I'm Agyenim. How are you feeling today? Ask me anything about your health — symptoms, medicines, food, NHIS — or just tell me what's going on.`;
+  `Hi${name ? ` ${name}` : ''}! I'm FOHA. How are you feeling today? Ask me anything about your health — symptoms, medicines, food, NHIS — or just tell me what's going on.`;
 
 export const SUGGESTION_CHIPS = [
   { id: 'menu', label: '📋 Menu', prompt: 'menu' },

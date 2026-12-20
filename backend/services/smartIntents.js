@@ -1,6 +1,6 @@
 /** Intent detection — keep in sync with backend/whatsapp/src/intents.ts */
 
-const MENU_TEXT = `🏥 *Agyenim Health Menu*
+const MENU_TEXT = `🏥 *FOHA Health Menu*
 
 I'm your smart health companion — not just symptom triage. I can help with:
 

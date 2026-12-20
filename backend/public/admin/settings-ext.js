@@ -41,7 +41,7 @@ loadSettings = async function () {
         </div>
       </div>
       <div class="panel"><h3>Ghanaian voices (GhanaNLP Khaya)</h3>
-        <p class="muted" style="font-size:0.8rem;margin-bottom:10px">Lets Agyenim speak replies aloud in Twi, Fante, Ewe, Ga and Dagbani. Get an API key (starts with usr_) from your Khaya account at khaya.ai. ${integrations.khayaConfigured ? `Current: <code>${escapeHtml(integrations.khayaKeyPreview || 'set')}</code>` : 'Not set — Ghanaian speech is off.'}</p>
+        <p class="muted" style="font-size:0.8rem;margin-bottom:10px">Lets FOHA speak replies aloud in Twi, Fante, Ewe, Ga and Dagbani. Get an API key (starts with usr_) from your Khaya account at khaya.ai. ${integrations.khayaConfigured ? `Current: <code>${escapeHtml(integrations.khayaKeyPreview || 'set')}</code>` : 'Not set — Ghanaian speech is off.'}</p>
         <div class="form-row"><label>Subscription key</label><input type="password" id="khaya-key" placeholder="usr_…" autocomplete="new-password" /></div>
       </div>
       <div class="panel"><h3>Google Gemini (direct)</h3>

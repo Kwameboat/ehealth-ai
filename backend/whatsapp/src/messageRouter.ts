@@ -323,7 +323,7 @@ export async function processIncomingMessage(
         const history = conversationHistory.get(normalizePhone(phone)) || [];
         reply = await analyzeText(apiKey, config.systemPrompt, text, history);
         pushHistory(phone, `User: ${text}`);
-        pushHistory(phone, `Agyenim: ${reply.slice(0, 200)}`);
+        pushHistory(phone, `FOHA: ${reply.slice(0, 200)}`);
       }
     } else if (parsed.kind === 'audio' && parsed.mediaMessage) {
       const media = await fetchMediaBase64(config, parsed.mediaMessage);

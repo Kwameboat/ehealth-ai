@@ -366,7 +366,7 @@ async function transcribe(audio, mimeType, lang) {
       console.warn('[stt] Khaya rejected the key:', r.status, r.txt.slice(0, 200));
       throw new SpeechError('The Ghanaian voice service rejected the key. Check it in Admin → Settings & Keys.', 503, 'STT_KEY_REJECTED');
     }
-    if (r.status === 429) throw new SpeechError('Many people are talking to Agyenim right now. Please try again in a minute.', 429, 'STT_BUSY');
+    if (r.status === 429) throw new SpeechError('Many people are talking to FOHA right now. Please try again in a minute.', 429, 'STT_BUSY');
     if (r.status !== 200) {
       console.warn('[stt] Khaya error', r.status, r.txt.slice(0, 300));
       throw new SpeechError("Sorry, I couldn't understand that recording. Please try again.", 502);

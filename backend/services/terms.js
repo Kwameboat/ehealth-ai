@@ -40,7 +40,7 @@ ${contact ? `Questions: ${contact}.` : ''}</p>
 
 <h2>2. Health information, not a diagnosis</h2>
 <ul>
-<li>Answers from the AI assistant (Agyenim), symptom checks, medicine scans, lab-result explanations and health tips are general
+<li>Answers from the AI assistant (FOHA), symptom checks, medicine scans, lab-result explanations and health tips are general
 information. They are not a diagnosis, prescription or treatment plan.</li>
 <li>AI can be wrong or incomplete. Always check important decisions — starting, stopping or changing a medicine, or how serious a symptom is —
 with a qualified doctor, nurse or pharmacist.</li>

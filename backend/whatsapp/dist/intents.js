@@ -20,7 +20,7 @@ function detectIntent(text) {
         return 'bp_log';
     return 'general';
 }
-exports.MENU_TEXT = `🏥 *Agyenim Health Menu*
+exports.MENU_TEXT = `🏥 *FOHA Health Menu*
 
 1️⃣ Snap a prescription or medicine photo — I'll set reminders
 2️⃣ Ask about *NHIS* coverage

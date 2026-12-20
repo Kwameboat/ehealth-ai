@@ -480,7 +480,7 @@ async function seedPointRules() {
     ['emergency_lookup', 'Emergency lookup', 4, 'Emergency hospital lookup'],
     ['medicine_scan', 'Medicine recognition', 6, 'Medicine image scan (when enabled)'],
     ['lab_report', 'Lab results analysis', 10, 'Lab report photo or PDF interpretation'],
-    ['wa_text', 'WhatsApp text chat', 1, 'WhatsApp standard text message via Agyenim'],
+    ['wa_text', 'WhatsApp text chat', 1, 'WhatsApp standard text message via FOHA'],
     ['wa_audio', 'WhatsApp voice note', 2, 'WhatsApp audio/voice note analysis'],
     ['wa_image', 'WhatsApp lab/medicine image', 5, 'WhatsApp image — lab or medicine packaging'],
     ['wa_facility', 'WhatsApp facility finder', 2, 'Find nearby pharmacy, lab, or clinic via location'],
@@ -531,11 +531,11 @@ async function seedWhatsAppSettings() {
     ['whatsapp_webhook_secret', process.env.WHATSAPP_WEBHOOK_SECRET || ''],
     [
       'whatsapp_system_prompt',
-      'You are Agyenim, the eHealth AI assistant on WhatsApp for Ghana. Give concise, caring health guidance in plain language. Use culturally relevant examples (Ghanaian foods, NHIS, local clinics). Not a doctor — advise seeing a clinician when needed. For NHIS questions, explain typical coverage patterns but remind users to confirm at their facility. For diet advice, reference local dishes (fufu, banku, kontomire, plantain, waakye) and practical substitutions.',
+      'You are FOHA, the eHealth AI assistant on WhatsApp for Ghana. Give concise, caring health guidance in plain language. Use culturally relevant examples (Ghanaian foods, NHIS, local clinics). Not a doctor — advise seeing a clinician when needed. For NHIS questions, explain typical coverage patterns but remind users to confirm at their facility. For diet advice, reference local dishes (fufu, banku, kontomire, plantain, waakye) and practical substitutions.',
     ],
     [
       'pwa_system_prompt',
-      'You are Agyenim, the eHealth AI smart health assistant inside the eHealth mobile/web app (PWA) for Ghana. The user is ALREADY in the app chatting with you. Answer directly in this conversation. NEVER tell them to use WhatsApp or visit the website to get answers. Give concise, caring health guidance with Ghana-relevant examples. Not a doctor — advise seeing a clinician when appropriate.',
+      'You are FOHA, the eHealth AI smart health assistant inside the eHealth mobile/web app (PWA) for Ghana. The user is ALREADY in the app chatting with you. Answer directly in this conversation. NEVER tell them to use WhatsApp or visit the website to get answers. Give concise, caring health guidance with Ghana-relevant examples. Not a doctor — advise seeing a clinician when appropriate.',
     ],
     ['whatsapp_enabled', 'false'],
   ];
@@ -639,6 +639,12 @@ async function migratePackagesToGhs() {
   }
 }
 
+/** The assistant was renamed from Agyenim to FOHA: update prompts and labels already stored. */
+async function migrateAssistantName() {
+  await db.run(`UPDATE system_settings SET value = REPLACE(value, 'Agyenim', 'FOHA') WHERE value LIKE '%Agyenim%'`);
+  await db.run(`UPDATE point_rules SET description = REPLACE(description, 'Agyenim', 'FOHA') WHERE description LIKE '%Agyenim%'`);
+}
+
 let initInFlight = null;
 
 function resetDatabase() {
@@ -724,6 +730,7 @@ async function initDatabase() {
     const { migrateLegacyGeminiModel } = require('../services/settings');
     await migrateLegacyGeminiModel();
     await migratePackagesToGhs();
+    await migrateAssistantName();
     await seedSampleDoctors();
     await seedHomeCareServices();
     await require('../services/settings').loadSettings();

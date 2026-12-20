@@ -30,7 +30,7 @@ export async function sendButtonsMessage(
         number: phone.replace(/\D/g, ''),
         title: opts.title.slice(0, 60),
         description: opts.description.slice(0, 1024),
-        footer: opts.footer?.slice(0, 60) || 'eHealth AI · Agyenim',
+        footer: opts.footer?.slice(0, 60) || 'eHealth AI · FOHA',
         buttons: opts.buttons.slice(0, 3).map((b) => ({
           type: 'reply',
           displayText: b.displayText.slice(0, 25),
