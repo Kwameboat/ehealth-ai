@@ -711,6 +711,7 @@ async function initDatabase() {
     await require('../services/privacy').ensurePrivacyTables();
     await require('../services/notifications').ensureNotificationTables();
     await ensurePasswordResetTable();
+    await require('../services/deviceKeys').ensureDeviceKeyTable();
     await require('../services/aiCost').ensureAiCostTable();
     await require('../services/apiUsage').ensureApiUsageTable();
     if (pg) {

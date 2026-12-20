@@ -7,10 +7,13 @@ import {
   fetchMe,
   isBackendConfigured,
   loginUser,
+  refreshDeviceKey,
   registerUser,
+  resetPasswordOnDevice,
   resetPasswordWithCode,
   updateMe,
 } from '../services/authApi';
+import { rememberDeviceKey } from '../services/deviceResetKeys';
 import { clearSession, getStoredToken, getStoredUser, saveSession } from '../services/authStorage';
 import {
   resumeWatchingIfPending,
@@ -46,6 +49,10 @@ export function AuthProvider({ children }) {
       const me = await fetchMe();
       setUser(me.user);
       setPointsEnabled(me.pointsEnabled !== false);
+      // Keep this phone remembered for "Forgot password?" (in the background).
+      refreshDeviceKey()
+        .then((r) => rememberDeviceKey(r?.deviceKey))
+        .catch(() => {});
     } catch {
       await clearSession();
       setToken(null);
@@ -92,7 +99,8 @@ export function AuthProvider({ children }) {
     return () => unsub();
   }, [token]);
 
-  const applySession = async (sessionToken, sessionUser) => {
+  const applySession = async (sessionToken, sessionUser, deviceKey) => {
+    if (deviceKey) await rememberDeviceKey(deviceKey);
     await saveSession(sessionToken, sessionUser);
     setToken(sessionToken);
     setUser(sessionUser);
@@ -100,14 +108,14 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const data = await loginUser({ email, password });
-    await applySession(data.token, data.user);
+    await applySession(data.token, data.user, data.deviceKey);
     setPointsEnabled(true);
     return data.user;
   };
 
   const register = async (email, password, fullName, phone) => {
     const data = await registerUser({ email, password, fullName, phone });
-    await applySession(data.token, data.user);
+    await applySession(data.token, data.user, data.deviceKey);
     setPointsEnabled(true);
     return data.user;
   };
@@ -115,7 +123,15 @@ export function AuthProvider({ children }) {
   /** Forgot password: the code from SMS (or from support) and a new password; signs in. */
   const resetPassword = async (identifier, code, newPassword) => {
     const data = await resetPasswordWithCode({ identifier, code, newPassword });
-    await applySession(data.token, data.user);
+    await applySession(data.token, data.user, data.deviceKey);
+    setPointsEnabled(true);
+    return data.user;
+  };
+
+  /** Forgot password on a remembered phone: a new password with no code; signs in. */
+  const resetPasswordHere = async (identifier, newPassword) => {
+    const data = await resetPasswordOnDevice({ identifier, newPassword });
+    await applySession(data.token, data.user, data.deviceKey);
     setPointsEnabled(true);
     return data.user;
   };
@@ -146,6 +162,7 @@ export function AuthProvider({ children }) {
 
   const updateProfile = async (fields) => {
     const data = await updateMe(fields);
+    if (data.deviceKey) await rememberDeviceKey(data.deviceKey);
     // A password change signs out other phones and sends this one a fresh token.
     const nextToken = data.token || token;
     if (data.token) setToken(data.token);
@@ -187,6 +204,7 @@ export function AuthProvider({ children }) {
       login,
       register,
       resetPassword,
+      resetPasswordHere,
       logout,
       refreshUser,
       updateProfile,

@@ -1,6 +1,7 @@
 import { getApiAuthHeaders, getApiAuthHeadersAsync } from './apiAuth';
 import { getApiUrl, getAppApiSecret } from './appConfig';
 import { deviceLabel } from '../utils/deviceInfo';
+import { getDeviceKeys } from './deviceResetKeys';
 
 function getApiBase() {
   return getApiUrl();
@@ -58,17 +59,19 @@ async function safeDeviceLabel() {
 
 export async function registerUser({ email, password, fullName, phone }) {
   const device = await safeDeviceLabel();
+  const deviceKeys = await getDeviceKeys();
   return request('/api/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ email, password, fullName, phone, device }),
+    body: JSON.stringify({ email, password, fullName, phone, device, deviceKeys }),
   });
 }
 
 export async function loginUser({ email, password }) {
   const device = await safeDeviceLabel();
+  const deviceKeys = await getDeviceKeys();
   return request('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password, device }),
+    body: JSON.stringify({ email, password, device, deviceKeys }),
   });
 }
 
@@ -82,9 +85,39 @@ export async function requestPasswordReset(identifier) {
 
 /** Step 2: the code and a new password. Signs in on success ({ token, user }). */
 export async function resetPasswordWithCode({ identifier, code, newPassword }) {
+  const deviceKeys = await getDeviceKeys();
   return request('/api/auth/password/reset', {
     method: 'POST',
-    body: JSON.stringify({ identifier, code, newPassword }),
+    body: JSON.stringify({ identifier, code, newPassword, deviceKeys, device: await safeDeviceLabel() }),
+  });
+}
+
+/** Remembered phone: can this phone reset that account's password without a code? */
+export async function checkDeviceReset(identifier) {
+  const deviceKeys = await getDeviceKeys();
+  if (!deviceKeys.length) return { remembered: false };
+  return request('/api/auth/password/device-check', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, deviceKeys }),
+  });
+}
+
+/** Remembered phone: new password with no code. Signs in on success ({ token, user, deviceKey }). */
+export async function resetPasswordOnDevice({ identifier, newPassword }) {
+  const deviceKeys = await getDeviceKeys();
+  return request('/api/auth/password/device-reset', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, newPassword, deviceKeys, device: await safeDeviceLabel() }),
+  });
+}
+
+/** Signed in: keep this phone remembered for the account (or remember it now). */
+export async function refreshDeviceKey() {
+  const deviceKeys = await getDeviceKeys();
+  return request('/api/auth/device-key', {
+    method: 'POST',
+    useUserAuth: true,
+    body: JSON.stringify({ deviceKeys, device: await safeDeviceLabel() }),
   });
 }
 
@@ -99,7 +132,14 @@ export async function updateMe({ fullName, email, phone, password, currentPasswo
   return request('/api/me', {
     method: 'PATCH',
     useUserAuth: true,
-    body: JSON.stringify({ fullName, email, phone, password, currentPassword }),
+    body: JSON.stringify({
+      fullName,
+      email,
+      phone,
+      password,
+      currentPassword,
+      deviceKeys: password ? await getDeviceKeys() : undefined,
+    }),
   });
 }
 

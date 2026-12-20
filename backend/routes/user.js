@@ -117,7 +117,13 @@ router.patch('/me', requireUserAuth, async (req, res) => {
     const updated = await db.get('SELECT * FROM users WHERE id = ?', req.userId);
     if (password) {
       forgetUserAuth(req.userId);
-      return res.json({ user: await sanitizeUser(updated), token: signUserToken(updated) });
+      let deviceKey = null;
+      try {
+        deviceKey = await require('../services/deviceKeys').issueDeviceKey(updated, req.body?.deviceKeys);
+      } catch {
+        /* the password change still worked */
+      }
+      return res.json({ user: await sanitizeUser(updated), token: signUserToken(updated), deviceKey });
     }
     res.json({ user: await sanitizeUser(updated) });
   } catch (e) {

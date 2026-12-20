@@ -18,13 +18,15 @@ import AppLogo from '../Components/AppLogo';
 import PasswordInput from '../Components/PasswordInput';
 import { useMedTheme } from '../hooks/useMedTheme';
 import { useAuth } from '../Context/AuthContext';
-import { requestPasswordReset } from '../services/authApi';
+import { checkDeviceReset, requestPasswordReset } from '../services/authApi';
 import { resetToRoute } from '../utils/navigationHelpers';
 
 const RESEND_SECONDS = 60;
 
 /**
- * Forgot password: 1) email or phone → a code by email (and SMS when set up); 2) code + new password → signed in.
+ * Forgot password:
+ * - On a phone that signed in to the account before ("remembered"): a new password straight away.
+ * - Otherwise: 1) email or phone → a code by email (and SMS when set up); 2) code + new password → signed in.
  * People who get no code can get one from support ("I have a code").
  */
 const ForgotPasswordScreen = () => {
@@ -32,9 +34,9 @@ const ForgotPasswordScreen = () => {
   const route = useRoute();
   const med = useMedTheme();
   const styles = useMemo(() => createStyles(med), [med.isDarkMode]);
-  const { resetPassword } = useAuth();
+  const { resetPassword, resetPasswordHere } = useAuth();
 
-  const [step, setStep] = useState('ask'); // ask | code
+  const [step, setStep] = useState('ask'); // ask | device | code
   const [identifier, setIdentifier] = useState(route?.params?.identifier || '');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -72,6 +74,54 @@ const ForgotPasswordScreen = () => {
     }
   };
 
+  /** "Continue": a remembered phone skips the code; anything else asks for one. */
+  const startReset = async () => {
+    setError('');
+    const id = identifier.trim();
+    if (!id) {
+      setError('Enter the email or phone number on your account.');
+      return;
+    }
+    setBusy(true);
+    let remembered = false;
+    try {
+      remembered = !!(await checkDeviceReset(id)).remembered;
+    } catch (e) {
+      if (e.status === 429) {
+        setBusy(false);
+        setError('Too many tries. Please wait a while and try again.');
+        return;
+      }
+    }
+    setBusy(false);
+    if (remembered) {
+      setStep('device');
+      return;
+    }
+    await sendCode();
+  };
+
+  const submitHere = async () => {
+    setError('');
+    if (password.length < 6) return setError('The new password must be at least 6 characters.');
+    if (password !== password2) return setError('The two passwords are not the same.');
+    setBusy(true);
+    try {
+      const user = await resetPasswordHere(identifier.trim(), password);
+      if (user?.consentRequired && !['provider', 'doctor'].includes(user?.role)) return;
+      resetToRoute(navigation, { provider: 'ProviderDashboard', doctor: 'DoctorDashboard' }[user?.role] || 'MedicalHome');
+    } catch (e) {
+      if (e.code === 'DEVICE_NOT_REMEMBERED') {
+        setStep('ask');
+        setError('This phone is no longer remembered for that account. Tap Continue to get a code instead.');
+      } else {
+        setError(e.status === 429 ? 'Too many tries. Please wait a while and try again.' : e.message || 'Could not reset the password');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const haveCode = () => {
     setError('');
     if (!identifier.trim()) {
@@ -104,7 +154,7 @@ const ForgotPasswordScreen = () => {
       <LinearGradient colors={[med.bg, med.bgGradientEnd, med.bg]} style={StyleSheet.absoluteFill} />
       <TouchableOpacity
         style={styles.back}
-        onPress={() => (step === 'code' ? setStep('ask') : navigation.canGoBack() ? navigation.goBack() : resetToRoute(navigation, 'Auth'))}
+        onPress={() => (step !== 'ask' ? setStep('ask') : navigation.canGoBack() ? navigation.goBack() : resetToRoute(navigation, 'Auth'))}
         accessibilityLabel="Back"
       >
         <Ionicons name="chevron-back" size={24} color={med.text} />
@@ -117,7 +167,8 @@ const ForgotPasswordScreen = () => {
           {step === 'ask' ? (
             <>
               <Text style={styles.subtitle}>
-                Enter the email or phone number on your account. We'll send a 6-digit code to the email address on your account.
+                Enter the email or phone number on your account. On a phone you have signed in on before, you can choose a new
+                password straight away. Otherwise we'll send you a 6-digit code.
               </Text>
               <TextInput
                 style={styles.input}
@@ -131,8 +182,8 @@ const ForgotPasswordScreen = () => {
                 accessibilityLabel="Email or phone number"
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
-              <TouchableOpacity style={styles.primaryBtn} onPress={sendCode} disabled={busy}>
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Send me a code</Text>}
+              <TouchableOpacity style={styles.primaryBtn} onPress={startReset} disabled={busy}>
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Continue</Text>}
               </TouchableOpacity>
               <TouchableOpacity onPress={haveCode}>
                 <Text style={styles.link}>I already have a code</Text>
@@ -144,6 +195,41 @@ const ForgotPasswordScreen = () => {
                   you, they can give you a one-time code to enter here.
                 </Text>
               </View>
+            </>
+          ) : step === 'device' ? (
+            <>
+              <View style={[styles.infoBox, styles.infoOk]}>
+                <MaterialCommunityIcons name="cellphone-check" size={22} color={med.primary} />
+                <Text style={[styles.infoText, styles.infoTextRow]}>
+                  This phone is remembered for this account, so you don't need a code. Choose a new password.
+                </Text>
+              </View>
+              <PasswordInput
+                med={med}
+                placeholder="New password (min 6 characters)"
+                placeholderTextColor={med.textMuted}
+                value={password}
+                onChangeText={setPassword}
+                autoComplete="new-password"
+              />
+              <PasswordInput
+                med={med}
+                placeholder="New password again"
+                placeholderTextColor={med.textMuted}
+                value={password2}
+                onChangeText={setPassword2}
+                autoComplete="new-password"
+              />
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              <TouchableOpacity style={styles.primaryBtn} onPress={submitHere} disabled={busy}>
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Save password and sign in</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity onPress={sendCode} disabled={busy}>
+                <Text style={[styles.link, busy && styles.linkOff]}>Send me a code instead</Text>
+              </TouchableOpacity>
+              <Text style={styles.small}>
+                Changing your password signs you out on your other phones and computers.
+              </Text>
             </>
           ) : (
             <>
@@ -233,6 +319,8 @@ const createStyles = (med) =>
       borderColor: med.cardBorder,
     },
     infoWarn: { borderColor: '#f59e0b' },
+    infoOk: { flexDirection: 'row', alignItems: 'center', gap: 10, borderColor: med.primary },
+    infoTextRow: { flex: 1 },
     infoText: { color: med.text, lineHeight: 20, fontSize: 14 },
     note: {
       flexDirection: 'row',

@@ -180,12 +180,22 @@ async function resetPassword(identifier, code, newPassword) {
     throw new ResetError(`The new password must be at least ${MIN_PASSWORD} characters.`, 'WEAK_PASSWORD');
   }
   const { user, reset } = await checkCode(identifier, code);
+  return setNewPassword(user, pw, reset.id);
+}
+
+/**
+ * Saves the new password, signs the account out everywhere (which also stops every
+ * remembered-phone key), and tells the person. With resetId, that code is used up exactly once.
+ */
+async function setNewPassword(user, pw, resetId) {
   const hash = await bcrypt.hash(pw, 10);
   const ts = now();
   const used = await db.tx(async (t) => {
-    // Only one use, even if two requests arrive together.
-    const claim = await t.run('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL', ts, reset.id);
-    if (!claim.changes) return false;
+    if (resetId) {
+      // Only one use, even if two requests arrive together.
+      const claim = await t.run('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL', ts, resetId);
+      if (!claim.changes) return false;
+    }
     await t.run(
       'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ?',
       hash,
@@ -209,6 +219,38 @@ async function resetPassword(identifier, code, newPassword) {
   return db.get('SELECT * FROM users WHERE id = ?', user.id);
 }
 
+const NOT_REMEMBERED = () =>
+  new ResetError(
+    'This phone is not remembered for that account. Ask for a code instead.',
+    'DEVICE_NOT_REMEMBERED'
+  );
+
+/** Can this phone reset this account's password without a code? */
+async function deviceCanReset(identifier, deviceKeys) {
+  const user = await findAccount(identifier);
+  return !!(user && (await require('./deviceKeys').usableKey(user, deviceKeys)));
+}
+
+/** Remembered phone: a new password with no code. Returns the updated user row. */
+async function deviceResetPassword(identifier, deviceKeys, newPassword) {
+  const pw = String(newPassword || '');
+  if (pw.length < MIN_PASSWORD) {
+    throw new ResetError(`The new password must be at least ${MIN_PASSWORD} characters.`, 'WEAK_PASSWORD');
+  }
+  const user = await findAccount(identifier);
+  const row = user && (await require('./deviceKeys').usableKey(user, deviceKeys));
+  if (!row) throw NOT_REMEMBERED();
+  // The key is spent with this change: setNewPassword bumps the account's version, which stops it.
+  const claim = await db.run(
+    'UPDATE device_reset_keys SET last_used_at = ?, tv = -1 WHERE id = ? AND tv = ?',
+    now(),
+    row.id,
+    row.tv
+  );
+  if (!claim.changes) throw NOT_REMEMBERED();
+  return setNewPassword(user, pw, null);
+}
+
 /** Support: a one-time code to read out to a patient who has proved who they are. */
 async function adminCreateCode(userId, adminUsername) {
   const user = await db.get('SELECT id, email, phone, full_name, is_active FROM users WHERE id = ?', userId);
@@ -225,4 +267,13 @@ async function adminCreateCode(userId, adminUsername) {
   };
 }
 
-module.exports = { requestCode, checkCode, resetPassword, adminCreateCode, ResetError, cleanCode };
+module.exports = {
+  requestCode,
+  checkCode,
+  resetPassword,
+  deviceCanReset,
+  deviceResetPassword,
+  adminCreateCode,
+  ResetError,
+  cleanCode,
+};

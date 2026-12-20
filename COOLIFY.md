@@ -210,6 +210,13 @@ Patients tap **Forgot password?** on the sign-in screen and enter their email or
 set up (works 15 minutes; 5 wrong tries and it stops working). Entering it with a new password signs
 them in and signs the account out on every other phone.
 
+**Remembered phone (works with no setup).** Each phone that signs in (or opens the app signed in)
+is remembered for that account for 180 days. On that phone, *Forgot password?* lets the person choose a
+new password straight away, without a code. Another phone cannot do this. Any password change stops
+every other phone's key, so a lost phone cannot be used to take the account back. On a shared computer,
+the next person could use it only if they know the account's email or phone number, so patients should
+not sign in on shared computers.
+
 **Email (recommended: every account has an email address).** Add one of these in Coolify →
 Environment Variables, then redeploy:
 

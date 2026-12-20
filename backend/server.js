@@ -234,7 +234,10 @@ app.use(express.json({ limit: '20mb' }));
   app.post('/api/auth/login', rules.loginIp, rules.loginAccount);
   app.post('/api/auth/register', rules.register);
   app.post('/api/auth/password/forgot', rules.resetRequestIp, rules.resetRequestAccount);
-  app.post(['/api/auth/password/verify', '/api/auth/password/reset'], rules.resetVerify);
+  app.post(
+    ['/api/auth/password/verify', '/api/auth/password/reset', '/api/auth/password/device-check', '/api/auth/password/device-reset'],
+    rules.resetVerify
+  );
   app.post('/admin/api/login', rules.adminLogin);
   app.use((req, res, next) => (req.method !== 'GET' && AI_PATHS.test(req.path) ? rules.aiIp(req, res, () => rules.aiUser(req, res, next)) : next()));
 }

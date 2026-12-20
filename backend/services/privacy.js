@@ -277,6 +277,8 @@ async function deleteUserData(userId, requestedBy = 'patient') {
   // A health worker's app login goes; their professional record stays with the clinic.
   await run('providerLogin', 'UPDATE home_care_providers SET user_id = NULL WHERE user_id = ?', userId);
 
+  await run('resetCodes', 'DELETE FROM password_resets WHERE user_id = ?', userId);
+  await run('rememberedPhones', 'DELETE FROM device_reset_keys WHERE user_id = ?', userId);
   await run('account', 'DELETE FROM users WHERE id = ?', userId);
 
   // Admin activity log: keep what staff did, but not who the patient was.
