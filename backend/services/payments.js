@@ -47,9 +47,19 @@ async function completePayment(reference, paystackData) {
   }
 
   if (!isPaystackSuccess(paystackData)) {
-    await db.run(`UPDATE payments SET status = 'failed', paystack_response = ?, completed_at = ? WHERE paystack_reference = ?`, JSON.stringify(paystackData), now(), reference);
-    const err = new Error('Payment was not successful');
-    err.status = 400;
+    // The app checks every few seconds while the person is still paying (Paystack says
+    // "ongoing", "pending", "abandoned"...): only a real failure is saved as failed.
+    const status = String(paystackData?.status || '').toLowerCase();
+    if (status === 'failed' || status === 'reversed') {
+      await db.run(`UPDATE payments SET status = 'failed', paystack_response = ?, completed_at = ? WHERE paystack_reference = ? AND status = 'pending'`, JSON.stringify(paystackData), now(), reference);
+      const err = new Error('Payment was not successful');
+      err.status = 400;
+      err.code = 'PAYMENT_FAILED';
+      throw err;
+    }
+    const err = new Error('Payment not completed yet');
+    err.status = 409;
+    err.code = 'PAYMENT_PENDING';
     throw err;
   }
 
