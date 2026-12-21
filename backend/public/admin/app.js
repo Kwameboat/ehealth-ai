@@ -377,7 +377,7 @@ function showPage(name) {
     doctors: loadDoctors,
     homevisits: () => (typeof window.loadHomeVisits === 'function' ? window.loadHomeVisits() : undefined),
     broadcasts: loadBroadcasts,
-    payments: loadPayments,
+    payments: () => window.loadPaymentsPage?.(),
     delivery: loadDelivery,
     settings: loadSettings,
     password: () => (typeof window.loadPasswordPage === 'function' ? window.loadPasswordPage() : undefined),
@@ -1466,37 +1466,6 @@ async function loadBroadcasts() {
       loadBroadcasts();
     };
   }, loadBroadcasts);
-}
-
-async function loadPayments() {
-  const el = document.getElementById('page-payments');
-  await runPage(el, 'Loading payments…', async () => {
-    const { payments } = await api('/payments');
-    el.innerHTML = `
-      <div class="page-header-row">
-        <div>
-          <h2 class="page-heading">Payments</h2>
-          <p class="muted">Paystack point purchases and transactions</p>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>When</th><th>User</th><th>Reference</th><th>Amount</th><th>Status</th><th>Points</th></tr></thead>
-          <tbody>
-            ${(payments || []).map((p) => `
-              <tr>
-                <td>${escapeHtml(formatDate(p.created_at))}</td>
-                <td>${escapeHtml(p.email || '—')}</td>
-                <td><code>${escapeHtml(p.paystack_reference || '—')}</code></td>
-                <td>${escapeHtml(String(p.currency || 'GHS'))} ${((p.amount_kobo || 0) / 100).toFixed(2)}</td>
-                <td>${escapeHtml(p.status || '—')}</td>
-                <td>${p.points_to_credit ?? '—'}</td>
-              </tr>
-            `).join('') || '<tr><td colspan="6">No payments yet</td></tr>'}
-          </tbody>
-        </table>
-      </div>`;
-  }, loadPayments);
 }
 
 async function loadDelivery() {

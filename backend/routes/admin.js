@@ -716,12 +716,26 @@ router.delete('/point-packages/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+// All money coming in: points, home visits, medicine delivery (see services/adminPayments.js).
 router.get('/payments', async (req, res) => {
-  const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = await db.all(`SELECT p.*, u.email FROM payments p
-       LEFT JOIN users u ON u.id = p.user_id
-       ORDER BY p.created_at DESC LIMIT ?`, limit);
-  res.json({ payments: rows });
+  const { type, status, from, to, q, limit, offset } = req.query;
+  res.json(await require('../services/adminPayments').listPayments({ type, status, from, to, q, limit, offset }));
+});
+
+router.get('/payments/export.csv', async (req, res) => {
+  const { type, status, from, to, q } = req.query;
+  const csv = await require('../services/adminPayments').paymentsCsv({ type, status, from, to, q });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ehealth-payments-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
+router.post('/payments/recheck', async (req, res) => {
+  try {
+    res.json(await require('../services/adminPayments').recheckPayment(req.body?.id));
+  } catch (e) {
+    res.status(e.status || 500).json({ error: { message: e.message } });
+  }
 });
 
 function mapDoctorRow(r) {

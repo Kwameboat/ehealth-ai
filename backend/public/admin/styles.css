@@ -1128,3 +1128,27 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 @media (max-width: 700px) {
   .api-figs, .api-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Payments */
+.pay-head-actions { display: flex; gap: 8px; align-self: flex-start; }
+#page-payments .page-header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.pay-recheck { white-space: nowrap; }
+.pay-stats { margin-bottom: 12px; }
+.pay-stat .metric-value { font-size: 1.45rem; }
+.pay-stat-warn .metric-value { color: var(--warning); }
+.pay-stat-bad .metric-value { color: var(--danger); }
+.pay-by-type { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pay-type-pill { display: inline-block; font-size: 0.75rem; padding: 3px 9px; border-radius: 999px; background: rgba(59, 130, 246, 0.15); color: #93c5fd; white-space: nowrap; }
+.pay-type-home_visit { background: rgba(34, 211, 238, 0.14); color: #67e8f9; }
+.pay-type-medicine { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; }
+.pay-sub { font-size: 0.78rem; margin-top: 3px; }
+.pay-name { font-weight: 600; }
+.pay-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pay-amount { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pay-status { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.pay-status-paid { background: rgba(34, 197, 94, 0.16); color: var(--success); }
+.pay-status-pending { background: rgba(245, 158, 11, 0.16); color: var(--warning); }
+.pay-status-failed, .pay-status-refund_due { background: rgba(239, 68, 68, 0.16); color: var(--danger); }
+.pay-status-refunded { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.pay-ref { font-size: 0.72rem; word-break: break-all; }
+.pay-foot { margin-top: 10px; font-size: 0.8rem; }

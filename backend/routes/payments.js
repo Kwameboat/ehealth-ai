@@ -125,6 +125,14 @@ async function paystackWebhookHandler(req, res) {
         } catch (hvErr) {
           console.error(`Paystack webhook home visit failed ref=${reference}:`, hvErr.message);
         }
+      } else if (reference && /^(pwa|wa)_del_/.test(String(reference))) {
+        try {
+          const { completeMedicinePayment } = require('../services/adminPayments');
+          const result = await completeMedicinePayment(reference, event.data);
+          console.log(`Paystack webhook: medicine order paid (ref ${reference}, alreadyCompleted=${result.alreadyCompleted})`);
+        } catch (delErr) {
+          console.error(`Paystack webhook medicine order failed ref=${reference}:`, delErr.message);
+        }
       } else if (reference) {
         const { completePayment } = require('../services/payments');
         try {
