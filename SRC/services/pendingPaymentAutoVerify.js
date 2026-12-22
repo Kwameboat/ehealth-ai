@@ -1,6 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
-import { getPendingPaymentReference, PENDING_REF_KEY, verifyPayment } from './paymentsApi';
+import { getPendingPaymentReference, savePendingPaymentReference, verifyPayment } from './paymentsApi';
 
 const POLL_MS = 3500;
 const MAX_WATCH_MS = 5 * 60 * 1000;
@@ -10,6 +9,7 @@ let watchStartedAt = 0;
 let verifying = false;
 let lastNotifiedRef = null;
 const listeners = new Set();
+const droppedListeners = new Set();
 let appStateSub = null;
 let visibilityHandler = null;
 
@@ -23,6 +23,12 @@ function notifyListeners(result, reference) {
       /* ignore listener errors */
     }
   });
+}
+
+/** The waiting payment can never complete (failed, or unknown to Paystack): it was forgotten. */
+export function subscribePaymentDropped(handler) {
+  droppedListeners.add(handler);
+  return () => droppedListeners.delete(handler);
 }
 
 export function subscribePaymentVerified(handler) {
@@ -39,7 +45,7 @@ function parseWebPaymentReference() {
 async function captureWebReturnReference() {
   const ref = parseWebPaymentReference();
   if (!ref) return null;
-  await AsyncStorage.setItem(PENDING_REF_KEY, ref);
+  await savePendingPaymentReference(ref);
   const path = window.location.pathname || '/';
   window.history.replaceState({}, '', path);
   return ref;
@@ -59,7 +65,17 @@ async function attemptVerify() {
     notifyListeners(result, ref);
     stopWatching();
     return true;
-  } catch {
+  } catch (err) {
+    if (err && err.final) {
+      stopWatching();
+      droppedListeners.forEach((fn) => {
+        try {
+          fn(err);
+        } catch (_) {
+          /* ignore listener errors */
+        }
+      });
+    }
     return false;
   } finally {
     verifying = false;

@@ -18,9 +18,12 @@ import { useAuth } from '../Context/AuthContext';
 import {
   kickVerify,
   startWatching,
+  stopWatching,
+  subscribePaymentDropped,
   subscribePaymentVerified,
 } from '../services/pendingPaymentAutoVerify';
 import {
+  clearPendingPayment,
   fetchPointPackages,
   getPendingPaymentReference,
   initializePayment,
@@ -80,6 +83,22 @@ const BuyPointsScreen = () => {
     });
   }, [refreshUser, updatePointsBalance]);
 
+  // The waiting payment can never complete (failed, or Paystack does not know it): let them buy again.
+  useEffect(() => {
+    return subscribePaymentDropped(() => {
+      setPendingRef(null);
+      setAutoVerifying(false);
+      setBusy(false);
+    });
+  }, []);
+
+  const cancelPending = async () => {
+    stopWatching();
+    await clearPendingPayment();
+    setPendingRef(null);
+    setAutoVerifying(false);
+  };
+
   useFocusEffect(
     useCallback(() => {
       if (!pendingRef) return undefined;
@@ -96,12 +115,16 @@ const BuyPointsScreen = () => {
       const { authorizationUrl, reference, points } = await initializePayment(packageId);
       setPendingRef(reference);
       setAutoVerifying(true);
+      stopWatching();
       startWatching();
 
-      const opened = await Linking.openURL(authorizationUrl);
-      if (!opened && Platform.OS === 'web') {
-        window.open(authorizationUrl, '_blank');
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        // Same tab: a new tab opened after waiting for the server is often blocked as a pop-up.
+        // Paystack sends them back to /payment/callback.html, which adds the points.
+        window.location.assign(authorizationUrl);
+        return;
       }
+      await Linking.openURL(authorizationUrl);
 
       Alert.alert(
         'Complete payment on Paystack',
@@ -164,7 +187,7 @@ const BuyPointsScreen = () => {
                 key={pkg.id}
                 style={styles.packageCard}
                 onPress={() => handleBuy(pkg.id)}
-                disabled={busy || autoVerifying}
+                disabled={busy}
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.pkgName}>{pkg.name}</Text>
@@ -180,13 +203,15 @@ const BuyPointsScreen = () => {
             {pendingRef && autoVerifying && (
               <View style={styles.pendingBox}>
                 <LogoLoader size={36} style={{ marginBottom: 12 }} />
-                <Text style={styles.pendingTitle}>Adding your points…</Text>
+                <Text style={styles.pendingTitle}>Waiting for your payment…</Text>
                 <Text style={styles.pendingHint}>
-                  Payment detected. Your balance updates automatically after Paystack confirms — usually within a few
-                  seconds.
+                  When you finish paying on Paystack, your points are added automatically, usually within a few seconds.
                 </Text>
                 <TouchableOpacity style={styles.retryBtn} onPress={handleRetryVerify} disabled={busy}>
-                  <Text style={styles.retryBtnText}>Having trouble? Tap to check again</Text>
+                  <Text style={styles.retryBtnText}>I have paid: check again</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.cancelBtn} onPress={cancelPending} disabled={busy}>
+                  <Text style={styles.cancelBtnText}>I didn't pay: cancel this payment</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -256,6 +281,8 @@ const createStyles = (med) =>
     pendingHint: { color: med.textMuted, fontSize: 13, lineHeight: 20, textAlign: 'center' },
     retryBtn: { marginTop: 16, paddingVertical: 8 },
     retryBtnText: { color: med.primary, fontWeight: '600', fontSize: 13 },
+    cancelBtn: { marginTop: 4, paddingVertical: 8 },
+    cancelBtnText: { color: med.textMuted, fontWeight: '600', fontSize: 13 },
     notice: {
       flexDirection: 'row',
       gap: 10,

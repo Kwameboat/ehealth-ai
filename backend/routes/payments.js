@@ -90,7 +90,18 @@ router.get('/verify/:reference', requireUserAuth, async (req, res) => {
       return res.status(403).json({ error: { message: 'Forbidden' } });
     }
 
-    const result = await verifyAndComplete(reference);
+    let result;
+    try {
+      result = await verifyAndComplete(reference);
+    } catch (e) {
+      // Paystack does not know this payment (e.g. started with test keys, checked with live keys):
+      // it can never be paid, so stop the app waiting for it.
+      if (/not found/i.test(e.message || '') && payment.status === 'pending') {
+        await db.run(`UPDATE payments SET status = 'failed', completed_at = ? WHERE paystack_reference = ? AND status = 'pending'`, new Date().toISOString(), reference);
+        return res.status(410).json({ error: { message: 'This payment was not found at Paystack. Please buy again.', code: 'PAYMENT_GONE' } });
+      }
+      throw e;
+    }
     res.json({
       success: true,
       pointsAdded: result.points,
@@ -98,7 +109,7 @@ router.get('/verify/:reference', requireUserAuth, async (req, res) => {
       alreadyCompleted: result.alreadyCompleted,
     });
   } catch (e) {
-    res.status(e.status || 500).json({ error: { message: e.message } });
+    res.status(e.status || 500).json({ error: { message: e.message, code: e.code } });
   }
 });
 
