@@ -77,6 +77,7 @@ async function completePayment(reference, paystackData) {
     const user = await db.get('SELECT points_balance FROM users WHERE id = ?', payment.user_id);
     return { alreadyCompleted: true, balance: user?.points_balance ?? 0, points: payment.points_to_credit };
   }
+  await require('./revenue').recordReceipt('points', reference, paystackData);
   let result;
   try {
     result = await creditPoints(

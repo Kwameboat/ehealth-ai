@@ -722,6 +722,16 @@ router.get('/payments', async (req, res) => {
   res.json(await require('../services/adminPayments').listPayments({ type, status, from, to, q, limit, offset }));
 });
 
+// What Paystack brought in: gross, Paystack's fees and net (see services/revenue.js).
+router.get('/payments/revenue', async (req, res) => {
+  try {
+    res.json(await require('../services/revenue').revenueSummary());
+  } catch (err) {
+    console.error('Revenue error:', err.message);
+    res.status(503).json({ error: { message: 'Revenue is unavailable right now', detail: err.message } });
+  }
+});
+
 router.get('/payments/export.csv', async (req, res) => {
   const { type, status, from, to, q } = req.query;
   const csv = await require('../services/adminPayments').paymentsCsv({ type, status, from, to, q });

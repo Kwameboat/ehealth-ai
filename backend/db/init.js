@@ -714,6 +714,7 @@ async function initDatabase() {
     await require('../services/deviceKeys').ensureDeviceKeyTable();
     await require('../services/aiCost').ensureAiCostTable();
     await require('../services/apiUsage').ensureApiUsageTable();
+    await require('../services/revenue').ensureReceiptsTable();
     if (pg) {
       // First start on PostgreSQL: bring over everything from the old database file, or
       // install a backup waiting to be restored. Before the defaults below are added.

@@ -181,52 +181,15 @@ async function paystackLive() {
   const out = { configured: !!getPaystackSecretKey() };
   if (!out.configured) return out;
 
-  // Fees: Paystack's verify reply (saved with every points payment) carries `fees`,
-  // in the currency's smallest unit (pesewas), like `amount`.
-  const rows = await db.all(
-    `SELECT paystack_response, completed_at FROM payments WHERE status = 'success' AND paystack_response IS NOT NULL`
-  );
-  const day = startOfUtcDay();
-  const month = startOfUtcMonth();
-  const fees = {}; // currency -> { today, month, all, payments, amount }
-  for (const r of rows || []) {
-    let p;
-    try {
-      p = JSON.parse(r.paystack_response);
-    } catch {
-      continue;
-    }
-    if (p?.fees == null) continue;
-    const cur = String(p.currency || 'GHS').toUpperCase();
-    const f = (fees[cur] = fees[cur] || { today: 0, month: 0, all: 0, payments: 0, paid: 0 });
-    const fee = num(p.fees) / 100;
-    const at = p.paid_at || p.paidAt || r.completed_at || '';
-    f.all += fee;
-    f.payments += 1;
-    f.paid += num(p.amount) / 100;
-    if (at >= month) f.month += fee;
-    if (at >= day) f.today += fee;
-  }
-  // Home-visit payments are not in the payments table: their fees are recorded in api_calls.
-  const hv = await db.all(
-    `SELECT currency, cost, units, created_at FROM api_calls WHERE service = 'paystack_fee' AND cost IS NOT NULL`
-  );
-  for (const r of hv || []) {
-    const cur = String(r.currency || 'GHS').toUpperCase();
-    const f = (fees[cur] = fees[cur] || { today: 0, month: 0, all: 0, payments: 0, paid: 0 });
-    f.all += num(r.cost);
-    f.payments += 1;
-    f.paid += num(r.units);
-    if (r.created_at >= month) f.month += num(r.cost);
-    if (r.created_at >= day) f.today += num(r.cost);
-  }
-  out.fees = Object.entries(fees).map(([currency, f]) => ({
-    currency,
-    today: money(f.today),
-    month: money(f.month),
-    all: money(f.all),
-    payments: f.payments,
-    paid: money(f.paid),
+  // Fees come from the same receipts as the revenue card, so the two always agree.
+  const { currencies } = await require('./revenue').revenueSummary();
+  out.fees = currencies.map((c) => ({
+    currency: c.currency,
+    today: c.today.fees / 100,
+    month: c.month.fees / 100,
+    all: c.all.fees / 100,
+    payments: c.all.payments,
+    paid: c.all.gross / 100,
   }));
 
   out.balance = await cachedLive('paystack', async () => {

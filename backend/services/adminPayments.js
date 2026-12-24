@@ -273,6 +273,7 @@ async function completeMedicinePayment(reference, paystackData) {
     now(),
     order.id
   );
+  await require('./revenue').recordReceipt('medicine', reference, paystackData);
   return { order: await db.get('SELECT * FROM wa_delivery_orders WHERE id = ?', order.id), alreadyCompleted: !claim.changes };
 }
 

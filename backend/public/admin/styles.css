@@ -1152,3 +1152,13 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 .pay-status-refunded { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
 .pay-ref { font-size: 0.72rem; word-break: break-all; }
 .pay-foot { margin-top: 10px; font-size: 0.8rem; }
+
+/* Paystack revenue card */
+.revenue { margin-top: 20px; }
+#revenue-body { display: grid; gap: 14px; margin-top: 14px; }
+#revenue-body .ai-spend-note { margin: 0; }
+.revenue .ai-spend-fig:first-child strong { color: #34d399; }
+.revenue-net { font-size: 0.9rem; margin: 0; }
+.revenue-net strong { color: #34d399; }
+.revenue-chart { height: 180px; margin-top: 8px; }
+.revenue-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; }

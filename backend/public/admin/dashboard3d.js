@@ -462,6 +462,108 @@
       .join('')}</div>`;
   }
 
+  // ---------- Paystack revenue (live) ----------
+  // Money patients paid through Paystack, Paystack's fees and what is left (services/revenue.js).
+
+  const REVENUE_REFRESH_MS = 30_000;
+  const REVENUE_TYPES = { points: 'Points', home_visit: 'Home visits', medicine: 'Medicine delivery' };
+  let revenueTimer = null;
+
+  function revenueShell() {
+    if (!canAccess('payments')) return '';
+    return `
+      <section class="d3-card revenue" id="revenue">
+        <header>
+          <div>
+            <h3>Paystack Revenue <span class="d3-badge d3-badge-ok ai-spend-live"><span class="d3-dot d3-dot-green"></span>LIVE</span></h3>
+            <p class="muted">What patients paid through Paystack. Updates every ${REVENUE_REFRESH_MS / 1000} seconds.</p>
+          </div>
+          <div class="ai-spend-actions">
+            <span class="muted" id="revenue-updated"></span>
+            <button type="button" class="d3-chip" id="revenue-refresh">Refresh</button>
+            <button type="button" class="d3-chip" id="revenue-payments">View payments</button>
+          </div>
+        </header>
+        <div id="revenue-body"><p class="muted">Adding up payments…</p></div>
+      </section>`;
+  }
+
+  function cash(minor, currency) {
+    const n = (Number(minor || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${esc(currency === 'GHS' ? 'GHC' : currency)} ${n}`;
+  }
+
+  const plural = (n, word) => `${fmt(n)} ${word}${Number(n) === 1 ? '' : 's'}`;
+
+  function revenueCurrency(c) {
+    const fig = (label, b) =>
+      `<div class="ai-spend-fig"><span class="d3-label">${label}</span><strong>${cash(b.gross, c.currency)}</strong><small>${plural(b.payments, 'payment')} · ${cash(b.net, c.currency)} after fees</small></div>`;
+    const dayName = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const best = c.daily.reduce((a, b) => (b.gross > a.gross ? b : a), c.daily[0]);
+    const max = Math.max(1, best.gross);
+    const types = Object.entries(REVENUE_TYPES)
+      .filter(([k]) => c.byType[k])
+      .map(([k, label]) => `<span class="api-kind">${label} <strong>${cash(c.byType[k].gross, c.currency)}</strong> · ${plural(c.byType[k].payments, 'payment')}</span>`)
+      .join('');
+    const refunds = [
+      c.refunds.dueCount ? `${cash(c.refunds.due, c.currency)} is due back to patients (${plural(c.refunds.dueCount, 'refund')})` : '',
+      c.refunds.doneCount ? `${cash(c.refunds.done, c.currency)} was refunded` : '',
+    ].filter(Boolean);
+    return `
+      <div class="ai-spend-grid">
+        ${fig('Today', c.today)}${fig('Last 7 days', c.week)}${fig('This month', c.month)}${fig('Last month', c.lastMonth)}${fig('All time', c.all)}
+      </div>
+      <p class="revenue-net">All time: ${cash(c.all.gross, c.currency)} paid − ${cash(c.all.fees, c.currency)} Paystack fees = <strong>${cash(c.all.net, c.currency)}</strong> for you</p>
+      <div>
+        <span class="d3-label">Paid per day, last 30 days</span>
+        <div class="d3-stage revenue-chart" role="img" aria-label="${best.gross ? `Best day ${dayName(best.day)}, ${cash(best.gross, c.currency)}` : 'No payments in the last 30 days'}">
+          <div class="d3-hud d3-hud-tl"><span class="d3-dot"></span><span>${best.gross ? `Best day: ${dayName(best.day)} · ${cash(best.gross, c.currency)}` : 'No payments in the last 30 days'}</span></div>
+          <div class="d3-flat">${c.daily
+            .map((d) => `<div title="${dayName(d.day)}: ${cash(d.gross, c.currency)}"><span style="height:${d.gross ? Math.max(3, (d.gross / max) * 100) : 0}%"></span></div>`)
+            .join('')}</div>
+        </div>
+        <div class="revenue-axis"><span>${dayName(c.daily[0].day)}</span><span>Today</span></div>
+      </div>
+      <div class="api-kinds">${types}</div>
+      ${refunds.length ? `<p class="ai-spend-warn">${refunds.join('; ')}. Not counted in the figures above.</p>` : ''}`;
+  }
+
+  function revenueBody(r) {
+    const notes = ['Paystack payments only: cash paid at a home visit is on the Payments page, not here. Refunds made inside Paystack are not seen by this app.'];
+    if (r.feesUnknown) notes.push(`Paystack gave no fee for ${plural(r.feesUnknown, 'payment')}, so the amount after fees is slightly high.`);
+    if (r.unconfirmed) notes.push(`${plural(r.unconfirmed, 'payment')} marked paid here but not confirmed by Paystack, so not counted.`);
+    if (r.testPayments) notes.push(`${plural(r.testPayments, 'Paystack test payment')} left out.`);
+    return `
+      ${r.configured ? '' : '<p class="ai-spend-warn">Paystack is not set up. Add the keys in Settings & Keys.</p>'}
+      ${r.currencies.length ? r.currencies.map(revenueCurrency).join('') : '<p class="muted">No Paystack payments yet. The first one shows here.</p>'}
+      ${notes.map((n) => `<p class="muted ai-spend-note">${n}</p>`).join('')}`;
+  }
+
+  function startRevenue(el) {
+    clearInterval(revenueTimer);
+    const card = el.querySelector('#revenue');
+    if (!card) return;
+    const updated = card.querySelector('#revenue-updated');
+    let busy = false;
+    const refresh = async () => {
+      if (!card.isConnected) return clearInterval(revenueTimer);
+      if (busy || document.hidden || el.offsetParent === null) return;
+      busy = true;
+      try {
+        card.querySelector('#revenue-body').innerHTML = revenueBody(await api('/payments/revenue', {}, 0, { timeoutMs: 30000 }));
+        updated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        updated.textContent = `Update failed: ${err?.message || err}`;
+      } finally {
+        busy = false;
+      }
+    };
+    card.querySelector('#revenue-refresh').onclick = refresh;
+    card.querySelector('#revenue-payments').onclick = () => showPage('payments');
+    refresh();
+    revenueTimer = setInterval(refresh, REVENUE_REFRESH_MS);
+  }
+
   // ---------- OpenRouter AI spend (live) ----------
   // Exact charges from OpenRouter: its own key totals (/api/v1/key) and each request's usage.cost.
 
@@ -822,6 +924,8 @@
             </article>
           </section>
 
+          ${revenueShell()}
+
           ${spendShell()}
 
           ${apiShell()}
@@ -892,6 +996,7 @@
             <div class="event-list">${renderEvents(data.recentUsage || [], stats)}</div>
           </section>`;
 
+        startRevenue(el);
         startAiSpend(el);
         startApiCards(el);
         el.querySelector('[data-goto="analytics"]')?.addEventListener('click', () => showPage('analytics'));

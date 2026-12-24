@@ -528,16 +528,8 @@ async function completeHomeVisitPayment(reference, paystackData) {
     v.id
   );
   if (!claim.changes) return { visit: await getVisit(v.id), alreadyCompleted: true };
-  // The fee Paystack took (verify reply `fees`, smallest currency unit), for Admin → Dashboard.
-  if (paystackData?.fees != null) {
-    require('./apiUsage').recordApiCall('paystack_fee', {
-      kind: 'home visit',
-      units: paid / 100,
-      cost: Number(paystackData.fees) / 100,
-      currency: String(paystackData.currency || 'GHS').toUpperCase(),
-      detail: reference,
-    });
-  }
+  // Amount and Paystack's fee, for the revenue card on Admin → Dashboard.
+  await require('./revenue').recordReceipt('home_visit', reference, paystackData);
   return { visit: await getVisit(v.id), alreadyCompleted: false };
 }
 
