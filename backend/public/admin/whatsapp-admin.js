@@ -355,9 +355,8 @@ async function loadWhatsApp() {
 
   try {
     const waOpts = { timeoutMs: 18000 };
-    const [status, logs, webhookInfo] = await Promise.all([
+    const [status, webhookInfo] = await Promise.all([
       api('/whatsapp/status', {}, 0, waOpts),
-      api('/whatsapp/logs?limit=50', {}, 0, waOpts),
       api('/whatsapp/webhook-info', {}, 0, waOpts).catch(() => null),
     ]);
 
@@ -569,12 +568,14 @@ async function loadWhatsApp() {
             <div><h3>Activity logs</h3><p>Recent WhatsApp webhook events</p></div>
             <button type="button" class="panel-link" id="wa-refresh-logs">Refresh</button>
           </div>
+          <div id="wa-logs-filters"></div>
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>Time</th><th>Phone</th><th>Type</th><th>Pts</th><th>Status</th><th>Preview</th></tr></thead>
               <tbody id="wa-logs-body"></tbody>
             </table>
           </div>
+          <p id="wa-logs-foot"></p>
         </div>
       </div>
     `;
@@ -702,26 +703,55 @@ async function loadWhatsApp() {
       }
     });
     document.getElementById('wa-reload-btn')?.addEventListener('click', () => loadWhatsApp());
-    document.getElementById('wa-refresh-logs')?.addEventListener('click', () => loadWhatsApp());
+    document.getElementById('wa-refresh-logs')?.addEventListener('click', async () => {
+      const again = await reloadLogs;
+      if (again) again();
+      else loadWhatsApp();
+    });
 
     const tbody = document.getElementById('wa-logs-body');
-    const rows = logs.logs || [];
-    if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="wa-empty"><div class="wa-empty-icon">📭</div><p>No WhatsApp activity yet</p><p style="font-size:0.8rem;margin-top:8px">Messages appear here once users chat with FOHA</p></div></td></tr>`;
-    } else {
-      tbody.innerHTML = rows
-        .map(
-          (l) => `<tr>
-            <td>${new Date(l.createdAt).toLocaleString()}</td>
-            <td><code>${l.phone}</code></td>
-            <td>${l.messageType}</td>
-            <td>${l.pointsCharged}</td>
-            <td><span class="wa-status-pill ${waStatusClass(l.status)}">${l.status}</span></td>
-            <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(l.payloadPreview || '').replace(/</g, '&lt;')}</td>
-          </tr>`
-        )
-        .join('');
-    }
+    const paintLogs = ({ logs: rows }) => {
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="6"><div class="wa-empty"><div class="wa-empty-icon">📭</div><p>No WhatsApp activity yet</p><p style="font-size:0.8rem;margin-top:8px">Messages appear here once users chat with FOHA</p></div></td></tr>`;
+      } else {
+        tbody.innerHTML = rows
+          .map(
+            (l) => `<tr>
+              <td>${new Date(l.createdAt).toLocaleString()}</td>
+              <td><code>${escapeHtml(l.phone)}</code></td>
+              <td>${escapeHtml(l.messageType)}</td>
+              <td>${l.pointsCharged}</td>
+              <td><span class="wa-status-pill ${waStatusClass(l.status)}">${escapeHtml(l.status)}</span></td>
+              <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(l.payloadPreview || '').replace(/</g, '&lt;')}</td>
+            </tr>`
+          )
+          .join('');
+      }
+    };
+    const logSlot = document.getElementById('wa-logs-filters');
+    const logFoot = document.getElementById('wa-logs-foot');
+    const reloadLogs = AdminFilters.server({
+      slot: logSlot,
+      foot: logFoot,
+      key: 'whatsapp-logs',
+      path: '/whatsapp/logs',
+      pageSize: 50,
+      apiOptions: waOpts,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search phone, name or message' },
+        { key: 'type', type: 'select', label: 'Type', options: [['', 'All types']] },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Any status']] },
+        { key: 'dates', type: 'dates', label: 'Any date' },
+      ],
+      count: (d) => [d.logs.length, d.total],
+      paint: (d) => {
+        AdminFilters.setOptions(logSlot, 'type', [['', 'All types'], ...d.types.map((t) => [t, AdminFilters.words(t)])]);
+        AdminFilters.setOptions(logSlot, 'status', [['', 'Any status'], ...d.statuses.map((t) => [t, AdminFilters.words(t)])]);
+        paintLogs(d);
+      },
+    }).catch((err) => {
+      logFoot.textContent = `Could not load the logs: ${err.message || err}`;
+    });
 
     api('/settings')
       .then(({ settings }) => {

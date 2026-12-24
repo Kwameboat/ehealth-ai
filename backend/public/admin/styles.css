@@ -1162,3 +1162,21 @@ code { font-size: 0.8em; background: rgba(0,0,0,0.3); padding: 2px 6px; border-r
 .revenue-net strong { color: #34d399; }
 .revenue-chart { height: 180px; margin-top: 8px; }
 .revenue-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; }
+
+/* Filter bar (admin-filters.js) */
+.act-filters input[type="search"] { min-width: 240px; }
+/* Wide tables scroll inside their own box, so the filters stay on screen. */
+.table-wrap { overflow-x: auto; max-width: 100%; }
+.main-wrap, .page-content, .ai-grid > *, .pv-grid > *, .wa-layout > *, .dashboard-mid > *, .patients-layout > * { min-width: 0; }
+.act-filters select { max-width: 220px; }
+.act-filters .flt-num { width: 110px; }
+.flt-custom { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.flt-custom.hidden, .flt-clear.hidden { display: none; }
+.flt-foot { display: flex; align-items: center; gap: 12px; margin: 10px 0 0; font-size: 0.8rem; color: var(--text-muted); }
+.pay-matching { margin: 0 0 12px; font-size: 0.9rem; }
+.pay-matching:empty { display: none; }
+@media (max-width: 640px) {
+  .act-filters select { flex: 1 1 45%; max-width: none; min-width: 0; }
+  .act-filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
+  .act-filters .flt-num { flex: 1 1 45%; }
+}

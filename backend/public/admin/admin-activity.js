@@ -242,7 +242,16 @@
     items = data.items;
     hasMore = data.hasMore;
     meta = { admins: data.admins || [], modules: data.modules || [], stats: data.stats || null };
+    // Drawing the page again must not interrupt someone typing in the search box.
+    const box = el.querySelector('#act-q');
+    const typing = box && document.activeElement === box ? { text: box.value, at: box.selectionStart } : null;
     render(el);
+    if (typing) {
+      const next = el.querySelector('#act-q');
+      next.value = typing.text;
+      next.focus();
+      next.setSelectionRange(typing.at, typing.at);
+    }
   }
 
   window.loadActivityPage = function loadActivityPage() {

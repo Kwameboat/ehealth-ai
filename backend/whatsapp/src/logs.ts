@@ -34,15 +34,64 @@ export async function insertWhatsAppLog(
       createdAt));
 }
 
-export async function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): Promise<LogEntry[]> {
-  const cap = Math.min(Math.max(limit, 1), 500);
-  const rows = (await deps.db.all(`SELECT l.*, u.email, u.full_name
-       FROM whatsapp_logs l
-       LEFT JOIN users u ON u.id = l.user_id
-       ORDER BY l.created_at DESC
-       LIMIT ?`, cap)) as Array<Record<string, unknown>>;
+export interface LogFilters {
+  q?: string;
+  type?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+}
 
-  return rows.map((r) => ({
+export interface LogList {
+  logs: LogEntry[];
+  total: number;
+  types: string[];
+  statuses: string[];
+}
+
+/** Newest first. Filters run in the database, so they cover every saved message. */
+export async function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100, filters: LogFilters = {}): Promise<LogList> {
+  const cap = Math.min(Math.max(limit || 100, 1), 1000);
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  const day = (v?: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? Date.parse(`${v}T00:00:00.000Z`) : NaN);
+
+  const text = String(filters.q || '').trim().toLowerCase().slice(0, 100);
+  if (text) {
+    const like = `%${text.replace(/[!%_]/g, '!$&')}%`;
+    const columns = ['l.phone', 'l.payload_preview', 'l.response_preview', 'u.full_name', 'u.email'];
+    parts.push(`(${columns.map((c) => `LOWER(${c}) LIKE ? ESCAPE '!'`).join(' OR ')})`);
+    params.push(...columns.map(() => like));
+  }
+  if (filters.type) {
+    parts.push('l.message_type = ?');
+    params.push(filters.type);
+  }
+  if (filters.status) {
+    parts.push('l.status = ?');
+    params.push(filters.status);
+  }
+  const from = day(filters.from);
+  if (!Number.isNaN(from)) {
+    parts.push('l.created_at >= ?');
+    params.push(new Date(from).toISOString());
+  }
+  const to = day(filters.to);
+  if (!Number.isNaN(to)) {
+    parts.push('l.created_at < ?');
+    params.push(new Date(to + 86_400_000).toISOString());
+  }
+  const source = `FROM whatsapp_logs l LEFT JOIN users u ON u.id = l.user_id ${parts.length ? `WHERE ${parts.join(' AND ')}` : ''}`;
+  const rows = (await deps.db.all(
+    `SELECT l.*, u.email, u.full_name ${source} ORDER BY l.created_at DESC LIMIT ?`,
+    ...params,
+    cap
+  )) as Array<Record<string, unknown>>;
+  const count = (await deps.db.all(`SELECT COUNT(*) AS n ${source}`, ...params)) as Array<{ n: number }>;
+  const types = (await deps.db.all('SELECT DISTINCT message_type AS v FROM whatsapp_logs ORDER BY message_type')) as Array<{ v: string }>;
+  const statuses = (await deps.db.all('SELECT DISTINCT status AS v FROM whatsapp_logs ORDER BY status')) as Array<{ v: string }>;
+
+  const logs = rows.map((r) => ({
     id: String(r.id),
     userId: r.user_id ? String(r.user_id) : null,
     phone: String(r.phone),
@@ -56,6 +105,12 @@ export async function listWhatsAppLogs(deps: WhatsAppDeps, limit = 100): Promise
     email: r.email ? String(r.email) : null,
     fullName: r.full_name ? String(r.full_name) : null,
   })) as LogEntry[];
+  return {
+    logs,
+    total: Number(count[0]?.n) || 0,
+    types: types.map((t) => t.v),
+    statuses: statuses.map((t) => t.v),
+  };
 }
 
 export async function findUserByPhone(deps: WhatsAppDeps, phone: string) {

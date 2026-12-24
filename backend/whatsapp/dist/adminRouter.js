@@ -59,8 +59,15 @@ function createAdminRouter(deps) {
     router.get('/logs', async (req, res) => {
         try {
             const limit = parseInt(String(req.query.limit || '100'), 10);
-            const logs = (await (0, logs_1.listWhatsAppLogs)(deps, limit));
-            res.json({ logs });
+            const text = (v) => (typeof v === 'string' ? v : undefined);
+            const { q, type, status, from, to } = req.query;
+            res.json(await (0, logs_1.listWhatsAppLogs)(deps, limit, {
+                q: text(q),
+                type: text(type),
+                status: text(status),
+                from: text(from),
+                to: text(to),
+            }));
         }
         catch (err) {
             res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Logs failed' } });

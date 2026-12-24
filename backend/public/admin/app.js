@@ -37,7 +37,6 @@ async function fetchWithTimeout(url, options = {}, ms = 15000) {
 
 let modalCallback = null;
 let selectedUserId = null;
-let cachedUsers = [];
 
 const PAGE_TITLES = {
   dashboard: 'eHealth AI — Clinical Intelligence',
@@ -421,9 +420,10 @@ function showPageError(el, err, retry) {
 }
 
 async function runPage(el, loadingText, fn, retry) {
-  el.innerHTML = `<p class="muted">${loadingText}</p>`;
+  el.innerHTML = `<p class="muted page-loading">${loadingText}</p>`;
   const slowTimer = setTimeout(() => {
-    if (el.querySelector('.page-retry')) return;
+    // The page may already be drawn and only waiting for its rows.
+    if (!el.querySelector('.page-loading')) return;
     el.innerHTML = `<p class="muted">${loadingText}<br><small>Taking longer than usual…</small></p>
       <button type="button" class="btn btn-primary btn-sm page-retry" style="margin-top:12px">Retry now</button>`;
     el.querySelector('.page-retry')?.addEventListener('click', () => {
@@ -530,12 +530,7 @@ function renderEvents(recentUsage, stats) {
 async function loadAnalytics() {
   const el = document.getElementById('page-analytics');
   await runPage(el, 'Loading analytics…', async () => {
-  const [{ transactions }, { usage }, dash] = await Promise.all([
-    api('/transactions?limit=80'),
-    api('/usage?limit=80'),
-    api('/dashboard'),
-  ]);
-  const s = dash.stats;
+  const { stats: s } = await api('/dashboard');
 
   el.innerHTML = `
     <div class="mini-stats" style="margin-bottom:24px">
@@ -547,49 +542,86 @@ async function loadAnalytics() {
     <div class="dashboard-mid">
       <div class="panel">
         <div class="panel-head"><h3>Point Transactions</h3></div>
-        <table class="data-table">
+        <div id="tx-filters"></div>
+        <div class="table-wrap"><table class="data-table">
           <thead><tr><th>Time</th><th>User</th><th>Amount</th><th>Balance</th><th>Type</th></tr></thead>
-          <tbody>${transactions.slice(0, 25).map((t) => `
+          <tbody id="tx-rows"></tbody>
+        </table></div>
+        <p id="tx-foot"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>Usage Logs</h3></div>
+        <div id="usage-filters"></div>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Time</th><th>User</th><th>Feature</th><th>Points</th><th>Status</th></tr></thead>
+          <tbody id="usage-rows"></tbody>
+        </table></div>
+        <p id="usage-foot"></p>
+      </div>
+    </div>`;
+
+  const F = AdminFilters;
+  const txSlot = el.querySelector('#tx-filters');
+  const usageSlot = el.querySelector('#usage-filters');
+  await Promise.all([
+    F.server({
+      slot: txSlot,
+      foot: el.querySelector('#tx-foot'),
+      key: 'transactions',
+      path: '/transactions',
+      pageSize: 25,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search name, email or note' },
+        { key: 'type', type: 'select', label: 'Type', options: [['', 'All types']] },
+        { key: 'direction', type: 'select', label: 'Added or used', options: [['', 'Added and used'], ['in', 'Points added'], ['out', 'Points used']] },
+        { key: 'dates', type: 'dates', label: 'Any date' },
+      ],
+      count: (d) => [d.transactions.length, d.total],
+      paint: (d) => {
+        F.setOptions(txSlot, 'type', [['', 'All types'], ...d.types.map((t) => [t, F.words(t)])]);
+        el.querySelector('#tx-rows').innerHTML = d.transactions.map((t) => `
             <tr>
               <td>${formatDate(t.created_at)}</td>
               <td>${escapeHtml(t.email || t.user_id?.slice(0, 8) || '—')}</td>
               <td style="color:${t.amount >= 0 ? 'var(--success)' : 'var(--danger)'}">${t.amount > 0 ? '+' : ''}${t.amount}</td>
               <td>${t.balance_after}</td>
               <td>${escapeHtml(t.type)}</td>
-            </tr>`).join('')}</tbody>
-        </table>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h3>Usage Logs</h3></div>
-        <table class="data-table">
-          <thead><tr><th>Time</th><th>User</th><th>Feature</th><th>Points</th><th>Status</th></tr></thead>
-          <tbody>${usage.slice(0, 25).map((u) => `
+            </tr>`).join('') || '<tr><td colspan="5">No transactions match</td></tr>';
+      },
+    }),
+    F.server({
+      slot: usageSlot,
+      foot: el.querySelector('#usage-foot'),
+      key: 'usage',
+      path: '/usage',
+      pageSize: 25,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search name or email' },
+        { key: 'feature', type: 'select', label: 'Feature', options: [['', 'All features']] },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Any status']] },
+        { key: 'dates', type: 'dates', label: 'Any date' },
+      ],
+      count: (d) => [d.usage.length, d.total],
+      paint: (d) => {
+        F.setOptions(usageSlot, 'feature', [['', 'All features'], ...d.features.map((f) => [f, F.words(f)])]);
+        F.setOptions(usageSlot, 'status', [['', 'Any status'], ...d.statuses.map((f) => [f, F.words(f)])]);
+        el.querySelector('#usage-rows').innerHTML = d.usage.map((u) => `
             <tr>
               <td>${formatDate(u.created_at)}</td>
               <td>${escapeHtml(u.email || '—')}</td>
               <td><code>${escapeHtml(u.feature_key)}</code></td>
               <td>${u.points_charged}</td>
               <td><span class="pill ${u.status === 'success' ? 'pill-stable' : 'pill-warn'}">${escapeHtml(u.status)}</span></td>
-            </tr>`).join('')}</tbody>
-        </table>
-      </div>
-    </div>`;
-
-  document.querySelectorAll('[data-goto-users]').forEach((b) => b.addEventListener('click', () => showPage('users')));
+            </tr>`).join('') || '<tr><td colspan="5">No usage matches</td></tr>';
+      },
+    }),
+  ]);
   }, loadAnalytics);
 }
 
 async function loadUsers() {
   const el = document.getElementById('page-users');
-  const search = (document.getElementById('global-search')?.value || el.dataset.search || '').trim();
   await runPage(el, 'Loading patient records…', async () => {
-  const q = search ? `?search=${encodeURIComponent(search)}` : '';
-  const { users } = await api(`/users${q}`);
-  cachedUsers = users;
-
-  const highRisk = users.filter((u) => !u.isActive || u.pointsBalance < 10).length;
-  const pending = users.filter((u) => u.isActive && u.pointsBalance < 50).length;
-
   el.innerHTML = `
     <div class="page-intro">
       <div>
@@ -598,27 +630,24 @@ async function loadUsers() {
       </div>
       <button type="button" class="btn btn-primary btn-sm" id="refresh-users">↻ Refresh</button>
     </div>
-    <div class="mini-stats">
-      <div class="mini-stat"><div class="label">Total Active</div><div class="val">${users.filter((u) => u.isActive).length}</div></div>
-      <div class="mini-stat"><div class="label">High Risk</div><div class="val red">${highRisk}</div></div>
-      <div class="mini-stat"><div class="label">Low Balance</div><div class="val orange">${pending}</div></div>
-      <div class="mini-stat"><div class="label">Registered</div><div class="val">${users.length}</div></div>
-    </div>
+    <div class="mini-stats" id="users-stats"></div>
+    <div id="users-filters"></div>
     <div class="patients-layout">
-      <div class="patients-main panel" style="padding:0;overflow:hidden">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Patient Name</th>
-              <th>Last Activity</th>
-              <th>Points Balance</th>
-              <th>Risk Level</th>
-            </tr>
-          </thead>
-          <tbody id="users-tbody">
-            ${users.map((u) => renderUserRow(u)).join('')}
-          </tbody>
-        </table>
+      <div>
+        <div class="patients-main panel" style="padding:0;overflow:hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Patient Name</th>
+                <th>Last Activity</th>
+                <th>Points Balance</th>
+                <th>Risk Level</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+        <p id="users-foot"></p>
       </div>
       <div id="user-detail" class="detail-panel empty">
         Select a patient to view profile
@@ -626,11 +655,35 @@ async function loadUsers() {
     </div>`;
 
   document.getElementById('refresh-users').onclick = () => loadUsers();
-  el.querySelectorAll('#users-tbody tr').forEach((row) => {
-    row.onclick = () => selectUser(row.dataset.userId);
+  await AdminFilters.server({
+    slot: el.querySelector('#users-filters'),
+    foot: el.querySelector('#users-foot'),
+    key: 'users',
+    path: '/users',
+    pageSize: 100,
+    fields: [
+      { key: 'q', type: 'search', label: 'Search name, email, phone or ID' },
+      { key: 'status', type: 'select', label: 'Account', options: [['', 'All accounts'], ['active', 'Active'], ['disabled', 'Disabled']] },
+      { key: 'risk', type: 'select', label: 'Risk level', options: [['', 'Any risk level'], ['critical', 'Critical (under 10 pts)'], ['moderate', 'Moderate (10–49 pts)'], ['low', 'Low (50 pts or more)']] },
+      { key: 'dates', type: 'dates', label: 'Joined any time' },
+      { key: 'sort', type: 'select', label: 'Sort', default: 'newest', options: [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['active', 'Latest activity'], ['name', 'Name A–Z'], ['points_high', 'Most points'], ['points_low', 'Fewest points']] },
+    ],
+    count: (d) => [d.users.length, d.total],
+    paint: (d) => {
+      el.querySelector('#users-stats').innerHTML = `
+        <div class="mini-stat"><div class="label">Total Active</div><div class="val">${d.stats.active}</div></div>
+        <div class="mini-stat"><div class="label">High Risk</div><div class="val red">${d.stats.highRisk}</div></div>
+        <div class="mini-stat"><div class="label">Low Balance</div><div class="val orange">${d.stats.lowBalance}</div></div>
+        <div class="mini-stat"><div class="label">Registered</div><div class="val">${d.stats.registered}</div></div>`;
+      el.querySelector('#users-tbody').innerHTML =
+        d.users.map((u) => renderUserRow(u)).join('') || '<tr><td colspan="4">No patients match</td></tr>';
+      el.querySelectorAll('#users-tbody tr[data-user-id]').forEach((row) => {
+        row.onclick = () => selectUser(row.dataset.userId);
+      });
+    },
   });
 
-  if (selectedUserId && users.find((u) => u.id === selectedUserId)) {
+  if (selectedUserId && el.querySelector(`#users-tbody tr[data-user-id="${selectedUserId}"]`)) {
     selectUser(selectedUserId);
   }
   }, loadUsers);
@@ -954,7 +1007,9 @@ Points are deducted per feature as configured by the administrator.`;
     <div class="ai-grid">
       <div>
         <h3 style="font-size:0.85rem;color:var(--text-muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:0.06em">Health Categories — Point Costs</h3>
-        ${rules.map((r) => renderCategoryCard(r)).join('')}
+        <div id="rules-filters"></div>
+        <p id="rules-foot"></p>
+        <div id="rules-list"></div>
       </div>
       <div class="panel">
         <div class="panel-head"><h3>Prompt Playground</h3></div>
@@ -963,9 +1018,23 @@ Points are deducted per feature as configured by the administrator.`;
       </div>
     </div>`;
 
-  el.querySelectorAll('[data-edit-rule]').forEach((btn) => {
-    const rule = rules.find((r) => r.id === btn.dataset.editRule);
-    btn.onclick = () => editRule(btn.dataset.editRule, rule);
+  AdminFilters.local({
+    slot: el.querySelector('#rules-filters'),
+    foot: el.querySelector('#rules-foot'),
+    key: 'rules',
+    items: rules,
+    fields: [
+      { key: 'q', type: 'search', label: 'Search features', in: (r) => [r.featureName, r.featureKey, r.description] },
+      { key: 'status', type: 'select', label: 'Status', options: [['', 'On and off'], ['on', 'Active'], ['off', 'Off']], match: (r, v) => Boolean(r.isActive) === (v === 'on') },
+      { key: 'cost', type: 'select', label: 'Cost', options: [['', 'Any cost'], ['free', 'Free'], ['paid', 'Costs points']], match: (r, v) => (Number(r.pointsCost) > 0) === (v === 'paid') },
+    ],
+    paint: (rows) => {
+      const list = el.querySelector('#rules-list');
+      list.innerHTML = rows.map((r) => renderCategoryCard(r)).join('') || '<p class="muted">No features match</p>';
+      list.querySelectorAll('[data-edit-rule]').forEach((btn) => {
+        btn.onclick = () => editRule(btn.dataset.editRule, rules.find((r) => r.id === btn.dataset.editRule));
+      });
+    },
   });
   el.querySelector('[data-goto-settings]')?.addEventListener('click', () => showPage('settings'));
   }, loadPointRules);
@@ -1081,17 +1150,29 @@ async function loadPackages() {
   const data = await api('/point-packages');
   const packages = data.packages || [];
   el.innerHTML = `<div class="page-intro"><div><h2>Points Shop</h2><p>e.g. 100 points = GHC 20</p></div><button type="button" class="btn btn-primary btn-sm" id="add-package-btn">+ Add package</button></div>
-    <div class="panel"><table class="data-table"><thead><tr><th>Name</th><th>Points</th><th>Price</th><th>Currency</th><th>Status</th><th></th></tr></thead><tbody>
-    ${packages.length ? packages.map((p) => `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.points}</td><td>${escapeHtml(p.priceDisplay || '')}</td><td>${escapeHtml(p.currency)}</td><td>${p.isActive ? 'Active' : 'Off'}</td><td><button type="button" class="btn btn-ghost btn-sm" data-edit-pkg="${p.id}">Edit</button> <button type="button" class="btn btn-ghost btn-sm" data-del-pkg="${p.id}">Delete</button></td></tr>`).join('') : '<tr><td colspan="6">No packages yet. Click + Add package.</td></tr>'}
-    </tbody></table></div>`;
+    <div class="panel"><div id="pkg-filters"></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Name</th><th>Points</th><th>Price</th><th>Currency</th><th>Status</th><th></th></tr></thead><tbody id="pkg-rows"></tbody></table></div><p id="pkg-foot"></p></div>`;
   document.getElementById('add-package-btn').onclick = () => openPackageModal(null);
-  packages.forEach((p) => {
-    el.querySelector(`[data-edit-pkg="${p.id}"]`)?.addEventListener('click', () => openPackageModal(p));
-    el.querySelector(`[data-del-pkg="${p.id}"]`)?.addEventListener('click', async () => {
-      if (!confirm(`Delete "${p.name}"?`)) return;
-      await api(`/point-packages/${p.id}`, { method: 'DELETE' });
-      loadPackages();
-    });
+  AdminFilters.local({
+    slot: el.querySelector('#pkg-filters'),
+    foot: el.querySelector('#pkg-foot'),
+    key: 'packages',
+    items: packages,
+    fields: [
+      { key: 'q', type: 'search', label: 'Search packages', in: (p) => [p.name, p.points, p.priceDisplay] },
+      { key: 'status', type: 'select', label: 'Status', options: [['', 'On and off'], ['on', 'Active'], ['off', 'Off']], match: (p, v) => Boolean(p.isActive) === (v === 'on') },
+      { key: 'currency', type: 'select', label: 'Currency', options: AdminFilters.choices(packages, (p) => p.currency, 'Any currency'), match: (p, v) => p.currency === v },
+    ],
+    paint: (rows) => {
+      el.querySelector('#pkg-rows').innerHTML = rows.length ? rows.map((p) => `<tr><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.points}</td><td>${escapeHtml(p.priceDisplay || '')}</td><td>${escapeHtml(p.currency)}</td><td>${p.isActive ? 'Active' : 'Off'}</td><td><button type="button" class="btn btn-ghost btn-sm" data-edit-pkg="${p.id}">Edit</button> <button type="button" class="btn btn-ghost btn-sm" data-del-pkg="${p.id}">Delete</button></td></tr>`).join('') : `<tr><td colspan="6">${packages.length ? 'No packages match' : 'No packages yet. Click + Add package.'}</td></tr>`;
+      rows.forEach((p) => {
+        el.querySelector(`[data-edit-pkg="${p.id}"]`)?.addEventListener('click', () => openPackageModal(p));
+        el.querySelector(`[data-del-pkg="${p.id}"]`)?.addEventListener('click', async () => {
+          if (!confirm(`Delete "${p.name}"?`)) return;
+          await api(`/point-packages/${p.id}`, { method: 'DELETE' });
+          loadPackages();
+        });
+      });
+    },
   });
   } catch (err) {
     el.innerHTML = `<div class="panel"><p class="error-msg">${escapeHtml(err.message)}</p><p class="muted">Restart the backend (<code>npm start</code> in backend), then click Retry.</p><button type="button" class="btn btn-primary btn-sm" id="retry-packages">Retry</button></div>`;
@@ -1193,12 +1274,8 @@ document.querySelector('.icon-btn[data-page="settings"]')?.addEventListener('cli
 
 document.getElementById('global-search')?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
+    AdminFilters.preset('users', { q: e.target.value.trim() });
     showPage('users');
-    const el = document.getElementById('page-users');
-    if (el) {
-      el.dataset.search = e.target.value;
-      loadUsers();
-    }
   }
 });
 
@@ -1218,9 +1295,7 @@ document.getElementById('fab-btn').onclick = () => showPage('users');
 async function loadDoctors() {
   const el = document.getElementById('page-doctors');
   try {
-    const [docRes, consultRes] = await Promise.all([api('/doctors'), api('/consultations')]);
-    const doctors = docRes.doctors || [];
-    const consultations = consultRes.consultations || [];
+    const doctors = (await api('/doctors')).doctors || [];
     el.innerHTML = `
       <div class="page-header-row">
         <div>
@@ -1229,50 +1304,22 @@ async function loadDoctors() {
         </div>
         <button type="button" class="btn btn-primary" id="doc-add-btn">Add doctor</button>
       </div>
+      <div id="doc-filters"></div>
       <div class="table-wrap" style="margin-bottom:24px">
         <table class="data-table">
           <thead><tr><th>Name</th><th>Specialty</th><th>Hospital</th><th>Points</th><th>App login</th><th>Active</th><th></th></tr></thead>
-          <tbody>
-            ${doctors.map((d) => `
-              <tr>
-                <td><strong>${escapeHtml(d.fullName)}</strong></td>
-                <td>${escapeHtml(d.specialty)}</td>
-                <td>${escapeHtml(d.hospitalAffiliation || '—')}</td>
-                <td>${d.pointsCost}</td>
-                <td>${d.hasLogin ? `<span class="pill pill-stable">Yes</span><br><span class="muted">${escapeHtml(d.loginEmail || '')}</span>` : '<span class="pill pill-warn">No login</span>'}</td>
-                <td>${d.isActive ? '✓' : '—'}</td>
-                <td>
-                  <button type="button" class="panel-link doc-edit" data-id="${d.id}">Edit</button>
-                  <button type="button" class="panel-link doc-login" data-id="${d.id}">${d.hasLogin ? 'Reset login' : 'Set app login'}</button>
-                  ${d.isActive ? `<button type="button" class="panel-link doc-del" data-id="${d.id}">Deactivate</button>` : ''}
-                </td>
-              </tr>
-            `).join('') || '<tr><td colspan="7">No doctors — click Add doctor</td></tr>'}
-          </tbody>
+          <tbody id="doc-rows"></tbody>
         </table>
+        <p id="doc-foot"></p>
       </div>
-      <h3 style="margin-bottom:12px">Recent consultations</h3>
+      <h3 style="margin-bottom:12px">Consultations</h3>
+      <div id="consult-filters"></div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>When</th><th>Patient</th><th>Doctor</th><th>Status</th><th>Video call</th><th>Actions</th></tr></thead>
-          <tbody>
-            ${consultations.slice(0, 20).map((c) => `
-              <tr>
-                <td>${escapeHtml(String(c.scheduled_at || '').slice(0, 16).replace('T', ' '))}</td>
-                <td>${escapeHtml(c.patient_name || c.email || '—')}</td>
-                <td>${escapeHtml(c.doctor_name || '—')}</td>
-                <td>${escapeHtml(c.status || '—')}</td>
-                <td>${c.call_started_at ? `Started ${escapeHtml(String(c.call_started_at).slice(11, 16))}` : '—'}</td>
-                <td>
-                  ${['pending', 'confirmed', 'scheduled'].includes(c.status) ? `
-                    <button type="button" class="panel-link consult-done" data-id="${c.id}">Complete</button>
-                    <button type="button" class="panel-link consult-cancel" data-id="${c.id}">Cancel</button>
-                  ` : '—'}
-                </td>
-              </tr>
-            `).join('') || '<tr><td colspan="6">No bookings yet</td></tr>'}
-          </tbody>
+          <tbody id="consult-rows"></tbody>
         </table>
+        <p id="consult-foot"></p>
       </div>
     `;
 
@@ -1301,96 +1348,163 @@ async function loadDoctors() {
       }, 'Create');
     });
 
-    el.querySelectorAll('.doc-edit').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.id;
-        const d = doctors.find((x) => x.id === id);
-        if (!d) return;
-        openModal('Edit doctor', `
-          <label class="field-label">Full name<input id="doc-name" value="${escapeHtml(d.fullName)}" /></label>
-          <label class="field-label">Specialty<input id="doc-spec" value="${escapeHtml(d.specialty)}" /></label>
-          <label class="field-label">Hospital<input id="doc-hospital" value="${escapeHtml(d.hospitalAffiliation || '')}" /></label>
-          <label class="field-label">Bio<textarea id="doc-bio" rows="3">${escapeHtml(d.bio || '')}</textarea></label>
-          <label class="field-label">Points cost<input id="doc-points" type="number" value="${d.pointsCost}" /></label>
-        `, async () => {
-          await api(`/doctors/${id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              fullName: document.getElementById('doc-name').value.trim(),
-              specialty: document.getElementById('doc-spec').value.trim(),
-              hospitalAffiliation: document.getElementById('doc-hospital').value.trim() || undefined,
-              bio: document.getElementById('doc-bio').value.trim() || undefined,
-              pointsCost: Number(document.getElementById('doc-points').value) || 15,
-            }),
+    // Buttons are connected again each time the filters redraw the rows.
+    const bindDoctors = () => {
+      el.querySelectorAll('.doc-edit').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.id;
+          const d = doctors.find((x) => x.id === id);
+          if (!d) return;
+          openModal('Edit doctor', `
+            <label class="field-label">Full name<input id="doc-name" value="${escapeHtml(d.fullName)}" /></label>
+            <label class="field-label">Specialty<input id="doc-spec" value="${escapeHtml(d.specialty)}" /></label>
+            <label class="field-label">Hospital<input id="doc-hospital" value="${escapeHtml(d.hospitalAffiliation || '')}" /></label>
+            <label class="field-label">Bio<textarea id="doc-bio" rows="3">${escapeHtml(d.bio || '')}</textarea></label>
+            <label class="field-label">Points cost<input id="doc-points" type="number" value="${d.pointsCost}" /></label>
+          `, async () => {
+            await api(`/doctors/${id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                fullName: document.getElementById('doc-name').value.trim(),
+                specialty: document.getElementById('doc-spec').value.trim(),
+                hospitalAffiliation: document.getElementById('doc-hospital').value.trim() || undefined,
+                bio: document.getElementById('doc-bio').value.trim() || undefined,
+                pointsCost: Number(document.getElementById('doc-points').value) || 15,
+              }),
+            });
+            closeModal();
+            loadDoctors();
           });
-          closeModal();
-          loadDoctors();
         });
       });
-    });
 
-    el.querySelectorAll('.doc-login').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const d = doctors.find((x) => x.id === btn.dataset.id);
-        if (!d) return;
-        openModal(`${d.hasLogin ? 'Reset' : 'Create'} app login — ${d.fullName}`, `
-          <p class="muted" style="font-size:0.85rem;margin-bottom:12px">The doctor signs in on the normal eHealth AI login screen (app or website) with these details and goes straight to their dashboard: booked patients, and a Start video call button for each appointment.</p>
-          <label class="field-label">Login email<input id="doc-login-email" type="email" value="${escapeHtml(d.loginEmail || '')}" /></label>
-          <label class="field-label">${d.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="doc-login-pass" type="text" autocomplete="off" /></label>
-          <button type="button" class="btn btn-ghost btn-sm" id="doc-gen">Generate password</button>
-          <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). Resetting it signs the doctor out on other devices.</p>
-        `, async () => {
-          try {
-            const email = document.getElementById('doc-login-email').value.trim();
-            const password = document.getElementById('doc-login-pass').value;
-            await api(`/doctors/${d.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
-            closeModal();
-            alert(password ? `Login saved.
+      el.querySelectorAll('.doc-login').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const d = doctors.find((x) => x.id === btn.dataset.id);
+          if (!d) return;
+          openModal(`${d.hasLogin ? 'Reset' : 'Create'} app login — ${d.fullName}`, `
+            <p class="muted" style="font-size:0.85rem;margin-bottom:12px">The doctor signs in on the normal eHealth AI login screen (app or website) with these details and goes straight to their dashboard: booked patients, and a Start video call button for each appointment.</p>
+            <label class="field-label">Login email<input id="doc-login-email" type="email" value="${escapeHtml(d.loginEmail || '')}" /></label>
+            <label class="field-label">${d.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="doc-login-pass" type="text" autocomplete="off" /></label>
+            <button type="button" class="btn btn-ghost btn-sm" id="doc-gen">Generate password</button>
+            <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). Resetting it signs the doctor out on other devices.</p>
+          `, async () => {
+            try {
+              const email = document.getElementById('doc-login-email').value.trim();
+              const password = document.getElementById('doc-login-pass').value;
+              await api(`/doctors/${d.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
+              closeModal();
+              alert(password ? `Login saved.
 
 Email: ${email}
 Password: ${password}
 
 Share these with ${d.fullName}.` : 'Login email updated.');
-            loadDoctors();
-          } catch (err) {
-            alert(err.message);
-          }
-        }, 'Save login');
-        document.getElementById('doc-gen')?.addEventListener('click', () => {
-          const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-          const arr = new Uint32Array(10);
-          crypto.getRandomValues(arr);
-          document.getElementById('doc-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
+              loadDoctors();
+            } catch (err) {
+              alert(err.message);
+            }
+          }, 'Save login');
+          document.getElementById('doc-gen')?.addEventListener('click', () => {
+            const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+            const arr = new Uint32Array(10);
+            crypto.getRandomValues(arr);
+            document.getElementById('doc-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
+          });
         });
       });
-    });
 
-    el.querySelectorAll('.doc-del').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('Deactivate this doctor?')) return;
-        await api(`/doctors/${btn.dataset.id}`, { method: 'DELETE' });
-        loadDoctors();
+      el.querySelectorAll('.doc-del').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('Deactivate this doctor?')) return;
+          await api(`/doctors/${btn.dataset.id}`, { method: 'DELETE' });
+          loadDoctors();
+        });
       });
-    });
+    };
+    const bindConsultations = () => {
+      el.querySelectorAll('.consult-done').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await api(`/consultations/${btn.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'completed' }),
+          });
+          loadDoctors();
+        });
+      });
+      el.querySelectorAll('.consult-cancel').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('Cancel this consultation?')) return;
+          await api(`/consultations/${btn.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'cancelled' }),
+          });
+          loadDoctors();
+        });
+      });
+    };
 
-    el.querySelectorAll('.consult-done').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await api(`/consultations/${btn.dataset.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'completed' }),
-        });
-        loadDoctors();
-      });
+    AdminFilters.local({
+      slot: el.querySelector('#doc-filters'),
+      foot: el.querySelector('#doc-foot'),
+      key: 'doctors',
+      items: doctors,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search name, specialty or hospital', in: (d) => [d.fullName, d.specialty, d.hospitalAffiliation, d.loginEmail, d.licenseNumber] },
+        { key: 'specialty', type: 'select', label: 'Specialty', options: AdminFilters.choices(doctors, (d) => d.specialty, 'All specialties'), match: (d, v) => d.specialty === v },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Active and inactive'], ['on', 'Active'], ['off', 'Inactive']], match: (d, v) => d.isActive === (v === 'on') },
+        { key: 'login', type: 'select', label: 'App login', options: [['', 'With or without login'], ['yes', 'Has app login'], ['no', 'No app login']], match: (d, v) => d.hasLogin === (v === 'yes') },
+      ],
+      paint: (rows) => {
+        el.querySelector('#doc-rows').innerHTML = rows.map((d) => `
+              <tr>
+                <td><strong>${escapeHtml(d.fullName)}</strong></td>
+                <td>${escapeHtml(d.specialty)}</td>
+                <td>${escapeHtml(d.hospitalAffiliation || '—')}</td>
+                <td>${d.pointsCost}</td>
+                <td>${d.hasLogin ? `<span class="pill pill-stable">Yes</span><br><span class="muted">${escapeHtml(d.loginEmail || '')}</span>` : '<span class="pill pill-warn">No login</span>'}</td>
+                <td>${d.isActive ? '✓' : '—'}</td>
+                <td>
+                  <button type="button" class="panel-link doc-edit" data-id="${d.id}">Edit</button>
+                  <button type="button" class="panel-link doc-login" data-id="${d.id}">${d.hasLogin ? 'Reset login' : 'Set app login'}</button>
+                  ${d.isActive ? `<button type="button" class="panel-link doc-del" data-id="${d.id}">Deactivate</button>` : ''}
+                </td>
+              </tr>
+            `).join('') || `<tr><td colspan="7">${doctors.length ? 'No doctors match' : 'No doctors — click Add doctor'}</td></tr>`;
+        bindDoctors();
+      },
     });
-    el.querySelectorAll('.consult-cancel').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('Cancel this consultation?')) return;
-        await api(`/consultations/${btn.dataset.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'cancelled' }),
-        });
-        loadDoctors();
-      });
+    await AdminFilters.server({
+      slot: el.querySelector('#consult-filters'),
+      foot: el.querySelector('#consult-foot'),
+      key: 'consultations',
+      path: '/consultations',
+      pageSize: 25,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search patient or doctor' },
+        { key: 'doctor', type: 'select', label: 'Doctor', options: [['', 'All doctors'], ...doctors.map((d) => [d.id, d.fullName])] },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Any status'], ...['pending', 'confirmed', 'scheduled', 'completed', 'cancelled', 'no_show'].map((v) => [v, AdminFilters.words(v)])] },
+        { key: 'dates', type: 'dates', label: 'Any date', upcoming: true },
+      ],
+      count: (d) => [d.consultations.length, d.total],
+      paint: (d) => {
+        el.querySelector('#consult-rows').innerHTML = d.consultations.map((c) => `
+              <tr>
+                <td>${escapeHtml(String(c.scheduled_at || '').slice(0, 16).replace('T', ' '))}</td>
+                <td>${escapeHtml(c.patient_name || c.email || '—')}</td>
+                <td>${escapeHtml(c.doctor_name || '—')}</td>
+                <td>${escapeHtml(c.status || '—')}</td>
+                <td>${c.call_started_at ? `Started ${escapeHtml(String(c.call_started_at).slice(11, 16))}` : '—'}</td>
+                <td>
+                  ${['pending', 'confirmed', 'scheduled'].includes(c.status) ? `
+                    <button type="button" class="panel-link consult-done" data-id="${c.id}">Complete</button>
+                    <button type="button" class="panel-link consult-cancel" data-id="${c.id}">Cancel</button>
+                  ` : '—'}
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="6">No bookings found</td></tr>';
+        bindConsultations();
+      },
     });
   } catch (err) {
     el.innerHTML = `<div class="wa-alert"><strong>Error</strong><br>${escapeHtml(err.message)}</div>`;
@@ -1400,7 +1514,6 @@ Share these with ${d.fullName}.` : 'Login email updated.');
 async function loadBroadcasts() {
   const el = document.getElementById('page-broadcasts');
   await runPage(el, 'Loading broadcasts…', async () => {
-    const { broadcasts } = await api('/broadcasts');
     el.innerHTML = `
       <div class="page-header-row">
         <div>
@@ -1418,21 +1531,14 @@ async function loadBroadcasts() {
         </div>
         <p class="muted" style="margin-top:10px;font-size:12px">PWA users see alerts under Health Services → Health Alerts. WhatsApp uses registered phones.</p>
       </div>
+      <div id="bc-filters"></div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>When</th><th>Title</th><th>Message</th><th>Recipients</th></tr></thead>
-          <tbody>
-            ${(broadcasts || []).map((b) => `
-              <tr>
-                <td>${escapeHtml(formatDate(b.created_at))}</td>
-                <td>${escapeHtml(b.title || '—')}</td>
-                <td>${escapeHtml(String(b.message || '').slice(0, 120))}${String(b.message || '').length > 120 ? '…' : ''}</td>
-                <td>${b.recipient_count ?? 0}</td>
-              </tr>
-            `).join('') || '<tr><td colspan="4">No broadcasts yet</td></tr>'}
-          </tbody>
+          <tbody id="bc-rows"></tbody>
         </table>
-      </div>`;
+      </div>
+      <p id="bc-foot"></p>`;
 
     document.getElementById('bc-pwa').onclick = async () => {
       const message = document.getElementById('bc-message').value.trim();
@@ -1465,13 +1571,35 @@ async function loadBroadcasts() {
       }
       loadBroadcasts();
     };
+
+    await AdminFilters.server({
+      slot: el.querySelector('#bc-filters'),
+      foot: el.querySelector('#bc-foot'),
+      key: 'broadcasts',
+      path: '/broadcasts',
+      pageSize: 50,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search title or message' },
+        { key: 'dates', type: 'dates', label: 'Any date' },
+      ],
+      count: (d) => [d.broadcasts.length, d.total],
+      paint: (d) => {
+        el.querySelector('#bc-rows').innerHTML = d.broadcasts.map((b) => `
+              <tr>
+                <td>${escapeHtml(formatDate(b.created_at))}</td>
+                <td>${escapeHtml(b.title || '—')}</td>
+                <td>${escapeHtml(String(b.message || '').slice(0, 120))}${String(b.message || '').length > 120 ? '…' : ''}</td>
+                <td>${b.recipient_count ?? 0}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="4">No broadcasts found</td></tr>';
+      },
+    });
   }, loadBroadcasts);
 }
 
 async function loadDelivery() {
   const el = document.getElementById('page-delivery');
   await runPage(el, 'Loading delivery orders…', async () => {
-    const { orders } = await api('/delivery-orders');
     el.innerHTML = `
       <div class="page-header-row">
         <div>
@@ -1479,11 +1607,30 @@ async function loadDelivery() {
           <p class="muted">MoMo orders from PWA and WhatsApp</p>
         </div>
       </div>
+      <div id="del-filters"></div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>When</th><th>Patient</th><th>Medicine</th><th>Amount</th><th>Status</th><th>Pay link</th></tr></thead>
-          <tbody>
-            ${(orders || []).map((o) => `
+          <tbody id="del-rows"></tbody>
+        </table>
+      </div>
+      <p id="del-foot"></p>`;
+    const slot = el.querySelector('#del-filters');
+    await AdminFilters.server({
+      slot,
+      foot: el.querySelector('#del-foot'),
+      key: 'delivery',
+      path: '/delivery-orders',
+      pageSize: 50,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search patient, phone, medicine or reference' },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Any status']] },
+        { key: 'dates', type: 'dates', label: 'Any date' },
+      ],
+      count: (d) => [d.orders.length, d.total],
+      paint: (d) => {
+        AdminFilters.setOptions(slot, 'status', [['', 'Any status'], ...d.statuses.map((v) => [v, AdminFilters.words(v)])]);
+        el.querySelector('#del-rows').innerHTML = d.orders.map((o) => `
               <tr>
                 <td>${escapeHtml(formatDate(o.created_at))}</td>
                 <td>${escapeHtml(o.patient_name || o.email || '—')}</td>
@@ -1492,10 +1639,9 @@ async function loadDelivery() {
                 <td>${escapeHtml(o.status || '—')}</td>
                 <td>${o.paystack_url ? `<a href="${escapeHtml(o.paystack_url)}" target="_blank" rel="noopener">Pay</a>` : '—'}</td>
               </tr>
-            `).join('') || '<tr><td colspan="6">No delivery orders yet</td></tr>'}
-          </tbody>
-        </table>
-      </div>`;
+            `).join('') || '<tr><td colspan="6">No delivery orders found</td></tr>';
+      },
+    });
   }, loadDelivery);
 }
 

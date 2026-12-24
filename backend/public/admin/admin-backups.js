@@ -60,14 +60,38 @@
 
   function listRows(items, source) {
     if (!items || !items.length) return `<p class="muted">${source === 'remote' ? 'No off-server copies yet.' : 'No copies on the server yet.'}</p>`;
-    return `<div class="table-wrap"><table class="data-table">
+    return `<div id="bk-filters-${source}"></div>
+      <div class="table-wrap"><table class="data-table">
       <thead><tr><th>Made</th><th>Size</th><th>Encrypted</th><th></th></tr></thead>
-      <tbody>${items.map((b) => `<tr>
+      <tbody id="bk-rows-${source}"></tbody></table></div>
+      <p id="bk-foot-${source}"></p>`;
+  }
+
+  function filterRows(el, items, source) {
+    const slot = el.querySelector(`#bk-filters-${source}`);
+    if (!slot) return;
+    AdminFilters.local({
+      slot,
+      foot: el.querySelector(`#bk-foot-${source}`),
+      key: `backups-${source}`,
+      items,
+      fields: [
+        { key: 'dates', type: 'dates', label: 'Any date', at: (b) => b.createdAt },
+        { key: 'encrypted', type: 'select', label: 'Encrypted', options: [['', 'Encrypted or not'], ['yes', 'Encrypted'], ['no', 'Not encrypted']], match: (b, v) => b.name.endsWith('.enc') === (v === 'yes') },
+      ],
+      paint: (rows) => {
+        const body = el.querySelector(`#bk-rows-${source}`);
+        body.innerHTML = rows.map((b) => `<tr>
         <td style="white-space:nowrap">${esc(fmt(b.createdAt))} <span class="muted" style="font-size:0.78rem">· ${esc(ago(b.createdAt))}</span></td>
         <td>${esc(size(b.size))}</td>
         <td>${b.name.endsWith('.enc') ? '<span class="pill pill-stable">Yes</span>' : '<span class="pill pill-warn">No</span>'}</td>
         <td style="text-align:right"><button type="button" class="panel-link bk-dl" data-source="${source}" data-name="${esc(b.name)}">Download</button></td>
-      </tr>`).join('')}</tbody></table></div>`;
+      </tr>`).join('') || '<tr><td colspan="4">No copies match</td></tr>';
+        body.querySelectorAll('.bk-dl').forEach((b) => {
+          b.onclick = () => download(b.dataset.source, b.dataset.name, b);
+        });
+      },
+    });
   }
 
   function render(el) {
@@ -197,9 +221,8 @@
       await reload(el);
       el.querySelector('#bk-msg').textContent = note;
     };
-    el.querySelectorAll('.bk-dl').forEach((b) => {
-      b.onclick = () => download(b.dataset.source, b.dataset.name, b);
-    });
+    filterRows(el, state.remote || [], 'remote');
+    filterRows(el, state.local || [], 'local');
     el.querySelectorAll('[data-provider]').forEach((b) => {
       b.onclick = () => {
         const p = PROVIDERS[b.dataset.provider];

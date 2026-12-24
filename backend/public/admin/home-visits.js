@@ -18,15 +18,8 @@
     waived: { label: 'Waived', pill: 'pill-normal' },
   };
   const WINDOWS = { morning: 'Morning (8–12)', afternoon: 'Afternoon (12–4)', evening: 'Evening (4–7)' };
-  const FILTERS = [
-    ['active', 'Active'],
-    ['requested', 'Needs action'],
-    ['completed', 'Completed'],
-    ['cancelled', 'Cancelled'],
-    ['', 'All'],
-  ];
-
-  const state = { tab: 'bookings', filter: 'active', q: '' };
+  const state = { tab: 'bookings' };
+  const labels = (meta) => Object.entries(meta).map(([id, m]) => [id, m.label || m]);
 
   const esc = (s) => escapeHtml(s == null ? '' : s);
   const pill = (meta, key) => {
@@ -74,32 +67,45 @@
   }
 
   async function renderBookings(el) {
-    const qs = new URLSearchParams();
-    if (state.filter) qs.set('status', state.filter);
-    if (state.q) qs.set('q', state.q);
-    const [{ visits, counts }, { providers }] = await Promise.all([
-      api(`/home-visits?${qs}`),
-      api('/home-visits/providers'),
-    ]);
+    const [{ providers }, { services }] = await Promise.all([api('/home-visits/providers'), api('/home-visits/services')]);
     const activeProviders = providers.filter((p) => p.isActive);
-    const activeCount = ['requested', 'confirmed', 'on_the_way', 'in_progress'].reduce((n, s) => n + (counts[s] || 0), 0);
 
     el.innerHTML = `${header('Patients request a health professional at home. Assign someone, confirm, and track each visit.')}
-      <div class="metrics-row" style="margin-bottom:16px">
-        <div class="metric-card"><div class="metric-header"><span>Needs action</span></div><div class="metric-value">${counts.requested || 0}</div><p class="metric-sub">New requests to assign</p></div>
-        <div class="metric-card"><div class="metric-header"><span>Active</span></div><div class="metric-value">${activeCount}</div><p class="metric-sub">Confirmed or in progress</p></div>
-        <div class="metric-card"><div class="metric-header"><span>Completed</span></div><div class="metric-value">${counts.completed || 0}</div><p class="metric-sub">All time</p></div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-        ${FILTERS.map(([id, label]) => `<button type="button" class="btn ${state.filter === id ? 'btn-primary' : 'btn-ghost'} btn-sm hv-filter" data-filter="${id}">${label}</button>`).join('')}
-        <input id="hv-search" placeholder="Search ref, name, phone, area…" value="${esc(state.q)}" style="flex:1;min-width:200px;padding:8px;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:8px" />
-      </div>
+      <div class="metrics-row" id="hv-stats" style="margin-bottom:16px"></div>
+      <div id="hv-filters"></div>
       ${!activeProviders.length ? '<p class="muted" style="margin-bottom:12px">⚠️ No health personnel yet. Add them in the <strong>Health personnel</strong> tab before confirming visits.</p>' : ''}
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>Ref</th><th>When</th><th>Service</th><th>Patient</th><th>Location</th><th>Assigned to</th><th>Status</th><th>Payment</th><th></th></tr></thead>
-          <tbody>
-            ${visits.map((v) => `
+          <tbody id="hv-rows"></tbody>
+        </table>
+      </div>
+      <p id="hv-foot"></p>`;
+
+    bindTabs(el);
+    await AdminFilters.server({
+      slot: el.querySelector('#hv-filters'),
+      foot: el.querySelector('#hv-foot'),
+      key: 'visits',
+      path: '/home-visits',
+      pageSize: 100,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search ref, name, phone or area' },
+        { key: 'status', type: 'select', label: 'Status', default: 'active', options: [['active', 'Active visits'], ['all', 'All visits'], ...labels(STATUS_META)] },
+        { key: 'payment', type: 'select', label: 'Payment', options: [['', 'Any payment'], ...labels(PAYMENT_META)] },
+        { key: 'service', type: 'select', label: 'Service', options: [['', 'All services'], ...services.map((x) => [x.id, x.name])] },
+        { key: 'provider', type: 'select', label: 'Assigned to', options: [['', 'Assigned to anyone'], ['none', 'Not assigned'], ...providers.map((p) => [p.id, p.fullName])] },
+        { key: 'window', type: 'select', label: 'Time of day', options: [['', 'Any time of day'], ...labels(WINDOWS)] },
+        { key: 'dates', type: 'dates', label: 'Any visit date', upcoming: true },
+      ],
+      count: (d) => [d.visits.length, d.total],
+      paint: ({ visits, counts }) => {
+        const activeCount = ['requested', 'confirmed', 'on_the_way', 'in_progress'].reduce((n, x) => n + (counts[x] || 0), 0);
+        el.querySelector('#hv-stats').innerHTML = `
+        <div class="metric-card"><div class="metric-header"><span>Needs action</span></div><div class="metric-value">${counts.requested || 0}</div><p class="metric-sub">New requests to assign</p></div>
+        <div class="metric-card"><div class="metric-header"><span>Active</span></div><div class="metric-value">${activeCount}</div><p class="metric-sub">Confirmed or in progress</p></div>
+        <div class="metric-card"><div class="metric-header"><span>Completed</span></div><div class="metric-value">${counts.completed || 0}</div><p class="metric-sub">All time</p></div>`;
+        el.querySelector('#hv-rows').innerHTML = visits.map((v) => `
               <tr>
                 <td><strong>${esc(v.referenceCode)}</strong></td>
                 <td>${esc(v.scheduledDateLabel)}<br><span class="muted">${esc(WINDOWS[v.timeWindow] || v.timeWindow)}</span></td>
@@ -111,31 +117,15 @@
                 <td>${pill(STATUS_META, v.status)}</td>
                 <td>${pill(PAYMENT_META, v.paymentStatus)}<br><span class="muted">${esc(v.amountDisplay)}</span></td>
                 <td><button type="button" class="btn btn-primary btn-sm hv-manage" data-id="${v.id}">Manage</button></td>
-              </tr>`).join('') || '<tr><td colspan="9">No visits match this filter</td></tr>'}
-          </tbody>
-        </table>
-      </div>`;
-
-    bindTabs(el);
-    el.querySelectorAll('.hv-filter').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.filter = b.dataset.filter;
-        window.loadHomeVisits();
-      })
-    );
-    const search = el.querySelector('#hv-search');
-    search?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        state.q = search.value.trim();
-        window.loadHomeVisits();
-      }
+              </tr>`).join('') || '<tr><td colspan="9">No visits match this filter</td></tr>';
+        el.querySelectorAll('.hv-manage').forEach((b) =>
+          b.addEventListener('click', () => {
+            const v = visits.find((x) => x.id === b.dataset.id);
+            if (v) openManage(v, activeProviders);
+          })
+        );
+      },
     });
-    el.querySelectorAll('.hv-manage').forEach((b) =>
-      b.addEventListener('click', () => {
-        const v = visits.find((x) => x.id === b.dataset.id);
-        if (v) openManage(v, activeProviders);
-      })
-    );
   }
 
   function openManage(v, providers) {
@@ -248,11 +238,99 @@
     const { providers } = await api('/home-visits/providers');
     el.innerHTML = `${header('Nurses, doctors, lab technicians and other professionals who go on home visits.')}
       <div style="margin-bottom:12px"><button type="button" class="btn btn-primary" id="hp-add">Add health professional</button></div>
+      <div id="hp-filters"></div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>Name</th><th>Profession</th><th>Phone</th><th>License</th><th>Areas</th><th>App login</th><th>Active visits</th><th>Status</th><th></th></tr></thead>
-          <tbody>
-            ${providers.map((p) => `
+          <tbody id="hp-rows"></tbody>
+        </table>
+      </div>
+      <p id="hp-foot"></p>`;
+    bindTabs(el);
+
+    el.querySelector('#hp-add')?.addEventListener('click', () => {
+      openModal('Add health professional', providerForm(), async () => {
+        try {
+          await api('/home-visits/providers', { method: 'POST', body: JSON.stringify(readProviderForm()) });
+          closeModal();
+          window.loadHomeVisits();
+        } catch (err) {
+          alert(err.message);
+        }
+      }, 'Add');
+    });
+    const bindRows = () => {
+      el.querySelectorAll('.hp-edit').forEach((b) =>
+        b.addEventListener('click', () => {
+          const p = providers.find((x) => x.id === b.dataset.id);
+          openModal('Edit health professional', providerForm(p), async () => {
+            try {
+              await api(`/home-visits/providers/${p.id}`, { method: 'PATCH', body: JSON.stringify(readProviderForm()) });
+              closeModal();
+              window.loadHomeVisits();
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        })
+      );
+      el.querySelectorAll('.hp-login').forEach((b) =>
+        b.addEventListener('click', () => {
+          const p = providers.find((x) => x.id === b.dataset.id);
+          openModal(
+            `${p.hasLogin ? 'Reset' : 'Create'} app login — ${p.fullName}`,
+            `
+            <p class="muted" style="font-size:0.85rem;margin-bottom:12px">They sign in on the normal eHealth AI login screen with these details and go straight to their professional dashboard: assigned visits, patient address & map, and visit status updates.</p>
+            <label class="field-label">Login email<input id="hp-login-email" type="email" value="${esc(p.loginEmail || p.email || '')}" /></label>
+            <label class="field-label">${p.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="hp-login-pass" type="text" autocomplete="off" /></label>
+            <button type="button" class="btn btn-ghost btn-sm" id="hp-gen">Generate password</button>
+            <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). They can’t change it themselves yet — reset it here if needed.</p>`,
+            async () => {
+              try {
+                const email = document.getElementById('hp-login-email').value.trim();
+                const password = document.getElementById('hp-login-pass').value;
+                await api(`/home-visits/providers/${p.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
+                closeModal();
+                alert(password ? `Login saved.\n\nEmail: ${email}\nPassword: ${password}\n\nShare these with ${p.fullName}.` : 'Login email updated.');
+                window.loadHomeVisits();
+              } catch (err) {
+                alert(err.message);
+              }
+            },
+            'Save login'
+          );
+          document.getElementById('hp-gen')?.addEventListener('click', () => {
+            const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+            const arr = new Uint32Array(10);
+            crypto.getRandomValues(arr);
+            document.getElementById('hp-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
+          });
+        })
+      );
+      el.querySelectorAll('.hp-toggle').forEach((b) =>
+        b.addEventListener('click', async () => {
+          await api(`/home-visits/providers/${b.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isActive: b.dataset.active !== '1' }),
+          });
+          window.loadHomeVisits();
+        })
+      );
+    };
+    AdminFilters.local({
+      slot: el.querySelector('#hp-filters'),
+      foot: el.querySelector('#hp-foot'),
+      key: 'providers',
+      items: providers,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search name, phone, license or area', in: (p) => [p.fullName, p.profession, p.phone, p.email, p.licenseNumber, p.serviceAreas] },
+        { key: 'profession', type: 'select', label: 'Profession', options: AdminFilters.choices(providers, (p) => p.profession, 'All professions'), match: (p, v) => p.profession === v },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Active and inactive'], ['on', 'Active'], ['off', 'Inactive']], match: (p, v) => p.isActive === (v === 'on') },
+        { key: 'login', type: 'select', label: 'App login', options: [['', 'With or without login'], ['yes', 'Has app login'], ['no', 'No app login']], match: (p, v) => p.hasLogin === (v === 'yes') },
+        { key: 'busy', type: 'select', label: 'Active visits', options: [['', 'Busy or free'], ['free', 'No active visits'], ['busy', 'Has active visits']], match: (p, v) => (p.activeVisits > 0) === (v === 'busy') },
+      ],
+      paint: (rows) => {
+        el.querySelector('#hp-rows').innerHTML = rows.map((p) => `
               <tr>
                 <td><strong>${esc(p.fullName)}</strong></td>
                 <td>${esc(p.profession)}</td>
@@ -267,79 +345,10 @@
                   <button type="button" class="panel-link hp-login" data-id="${p.id}">${p.hasLogin ? 'Reset login' : 'Set app login'}</button>
                   <button type="button" class="panel-link hp-toggle" data-id="${p.id}" data-active="${p.isActive ? 1 : 0}">${p.isActive ? 'Deactivate' : 'Activate'}</button>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="9">No health personnel yet — click “Add health professional”</td></tr>'}
-          </tbody>
-        </table>
-      </div>`;
-    bindTabs(el);
-
-    el.querySelector('#hp-add')?.addEventListener('click', () => {
-      openModal('Add health professional', providerForm(), async () => {
-        try {
-          await api('/home-visits/providers', { method: 'POST', body: JSON.stringify(readProviderForm()) });
-          closeModal();
-          window.loadHomeVisits();
-        } catch (err) {
-          alert(err.message);
-        }
-      }, 'Add');
+              </tr>`).join('') || `<tr><td colspan="9">${providers.length ? 'Nothing matches these filters' : 'No health personnel yet — click “Add health professional”'}</td></tr>`;
+        bindRows();
+      },
     });
-    el.querySelectorAll('.hp-edit').forEach((b) =>
-      b.addEventListener('click', () => {
-        const p = providers.find((x) => x.id === b.dataset.id);
-        openModal('Edit health professional', providerForm(p), async () => {
-          try {
-            await api(`/home-visits/providers/${p.id}`, { method: 'PATCH', body: JSON.stringify(readProviderForm()) });
-            closeModal();
-            window.loadHomeVisits();
-          } catch (err) {
-            alert(err.message);
-          }
-        });
-      })
-    );
-    el.querySelectorAll('.hp-login').forEach((b) =>
-      b.addEventListener('click', () => {
-        const p = providers.find((x) => x.id === b.dataset.id);
-        openModal(
-          `${p.hasLogin ? 'Reset' : 'Create'} app login — ${p.fullName}`,
-          `
-          <p class="muted" style="font-size:0.85rem;margin-bottom:12px">They sign in on the normal eHealth AI login screen with these details and go straight to their professional dashboard: assigned visits, patient address & map, and visit status updates.</p>
-          <label class="field-label">Login email<input id="hp-login-email" type="email" value="${esc(p.loginEmail || p.email || '')}" /></label>
-          <label class="field-label">${p.hasLogin ? 'New password (leave empty to keep current)' : 'Password (min 8 characters)'}<input id="hp-login-pass" type="text" autocomplete="off" /></label>
-          <button type="button" class="btn btn-ghost btn-sm" id="hp-gen">Generate password</button>
-          <p class="muted" style="font-size:0.75rem;margin-top:10px">Share the password privately (e.g. by phone). They can’t change it themselves yet — reset it here if needed.</p>`,
-          async () => {
-            try {
-              const email = document.getElementById('hp-login-email').value.trim();
-              const password = document.getElementById('hp-login-pass').value;
-              await api(`/home-visits/providers/${p.id}/login`, { method: 'POST', body: JSON.stringify({ email, password: password || undefined }) });
-              closeModal();
-              alert(password ? `Login saved.\n\nEmail: ${email}\nPassword: ${password}\n\nShare these with ${p.fullName}.` : 'Login email updated.');
-              window.loadHomeVisits();
-            } catch (err) {
-              alert(err.message);
-            }
-          },
-          'Save login'
-        );
-        document.getElementById('hp-gen')?.addEventListener('click', () => {
-          const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-          const arr = new Uint32Array(10);
-          crypto.getRandomValues(arr);
-          document.getElementById('hp-login-pass').value = Array.from(arr, (n) => chars[n % chars.length]).join('');
-        });
-      })
-    );
-    el.querySelectorAll('.hp-toggle').forEach((b) =>
-      b.addEventListener('click', async () => {
-        await api(`/home-visits/providers/${b.dataset.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ isActive: b.dataset.active !== '1' }),
-        });
-        window.loadHomeVisits();
-      })
-    );
   }
 
   // ---------- Services & prices ----------
@@ -375,25 +384,14 @@
     const { services } = await api('/home-visits/services');
     el.innerHTML = `${header('Services patients can book, with the starting price shown in the app. You can adjust the price per booking.')}
       <div style="margin-bottom:12px"><button type="button" class="btn btn-primary" id="hs-add">Add service</button></div>
+      <div id="hs-filters"></div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>Service</th><th>Category</th><th>Fee</th><th>Duration</th><th>Status</th><th></th></tr></thead>
-          <tbody>
-            ${services.map((s) => `
-              <tr>
-                <td><strong>${esc(s.name)}</strong><br><span class="muted">${esc(s.description || '')}</span></td>
-                <td>${esc(s.category)}</td>
-                <td>${esc(s.feeDisplay)}</td>
-                <td>${s.durationMin} min</td>
-                <td>${s.isActive ? '<span class="pill pill-stable">Shown</span>' : '<span class="pill pill-critical">Hidden</span>'}</td>
-                <td>
-                  <button type="button" class="panel-link hs-edit" data-id="${s.id}">Edit</button>
-                  <button type="button" class="panel-link hs-toggle" data-id="${s.id}" data-active="${s.isActive ? 1 : 0}">${s.isActive ? 'Hide' : 'Show'}</button>
-                </td>
-              </tr>`).join('') || '<tr><td colspan="6">No services</td></tr>'}
-          </tbody>
+          <tbody id="hs-rows"></tbody>
         </table>
-      </div>`;
+      </div>
+      <p id="hs-foot"></p>`;
     bindTabs(el);
 
     el.querySelector('#hs-add')?.addEventListener('click', () => {
@@ -407,29 +405,57 @@
         }
       }, 'Add');
     });
-    el.querySelectorAll('.hs-edit').forEach((b) =>
-      b.addEventListener('click', () => {
-        const s = services.find((x) => x.id === b.dataset.id);
-        openModal('Edit service', serviceForm(s), async () => {
-          try {
-            await api(`/home-visits/services/${s.id}`, { method: 'PATCH', body: JSON.stringify(readServiceForm()) });
-            closeModal();
-            window.loadHomeVisits();
-          } catch (err) {
-            alert(err.message);
-          }
-        });
-      })
-    );
-    el.querySelectorAll('.hs-toggle').forEach((b) =>
-      b.addEventListener('click', async () => {
-        await api(`/home-visits/services/${b.dataset.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ isActive: b.dataset.active !== '1' }),
-        });
-        window.loadHomeVisits();
-      })
-    );
+    const bindRows = () => {
+      el.querySelectorAll('.hs-edit').forEach((b) =>
+        b.addEventListener('click', () => {
+          const s = services.find((x) => x.id === b.dataset.id);
+          openModal('Edit service', serviceForm(s), async () => {
+            try {
+              await api(`/home-visits/services/${s.id}`, { method: 'PATCH', body: JSON.stringify(readServiceForm()) });
+              closeModal();
+              window.loadHomeVisits();
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        })
+      );
+      el.querySelectorAll('.hs-toggle').forEach((b) =>
+        b.addEventListener('click', async () => {
+          await api(`/home-visits/services/${b.dataset.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isActive: b.dataset.active !== '1' }),
+          });
+          window.loadHomeVisits();
+        })
+      );
+    };
+    AdminFilters.local({
+      slot: el.querySelector('#hs-filters'),
+      foot: el.querySelector('#hs-foot'),
+      key: 'services',
+      items: services,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search services', in: (x) => [x.name, x.description, x.feeDisplay] },
+        { key: 'category', type: 'select', label: 'Category', options: AdminFilters.choices(services, (x) => x.category, 'All categories', AdminFilters.words), match: (x, v) => x.category === v },
+        { key: 'status', type: 'select', label: 'Status', options: [['', 'Shown and hidden'], ['on', 'Shown'], ['off', 'Hidden']], match: (x, v) => x.isActive === (v === 'on') },
+      ],
+      paint: (rows) => {
+        el.querySelector('#hs-rows').innerHTML = rows.map((s) => `
+              <tr>
+                <td><strong>${esc(s.name)}</strong><br><span class="muted">${esc(s.description || '')}</span></td>
+                <td>${esc(s.category)}</td>
+                <td>${esc(s.feeDisplay)}</td>
+                <td>${s.durationMin} min</td>
+                <td>${s.isActive ? '<span class="pill pill-stable">Shown</span>' : '<span class="pill pill-critical">Hidden</span>'}</td>
+                <td>
+                  <button type="button" class="panel-link hs-edit" data-id="${s.id}">Edit</button>
+                  <button type="button" class="panel-link hs-toggle" data-id="${s.id}" data-active="${s.isActive ? 1 : 0}">${s.isActive ? 'Hide' : 'Show'}</button>
+                </td>
+              </tr>`).join('') || `<tr><td colspan="6">${services.length ? 'Nothing matches these filters' : 'No services'}</td></tr>`;
+        bindRows();
+      },
+    });
   }
 
   window.loadHomeVisits = async function loadHomeVisits() {

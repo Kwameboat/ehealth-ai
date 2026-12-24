@@ -62,8 +62,17 @@ export function createAdminRouter(deps: WhatsAppDeps): Router {
   router.get('/logs', async (req: Request, res: Response) => {
     try {
       const limit = parseInt(String(req.query.limit || '100'), 10);
-      const logs = (await listWhatsAppLogs(deps, limit));
-      res.json({ logs });
+      const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+      const { q, type, status, from, to } = req.query;
+      res.json(
+        await listWhatsAppLogs(deps, limit, {
+          q: text(q),
+          type: text(type),
+          status: text(status),
+          from: text(from),
+          to: text(to),
+        })
+      );
     } catch (err: unknown) {
       res.status(500).json({ error: { message: err instanceof Error ? err.message : 'Logs failed' } });
     }

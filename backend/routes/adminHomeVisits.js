@@ -168,7 +168,7 @@ router.patch('/services/:id', async (req, res) => {
 
 router.get('/', async (req, res) => {
   try {
-    res.json(await hv.listVisitsForAdmin({ status: req.query.status, q: req.query.q }));
+    res.json(await hv.listVisitsForAdmin(req.query));
   } catch (e) {
     fail(res, e);
   }

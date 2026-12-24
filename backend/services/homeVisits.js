@@ -598,30 +598,28 @@ async function checkVisitPayment(userId, visitId) {
 
 // ---------- Admin ----------
 
-async function listVisitsForAdmin({ status, q } = {}) {
-  const where = [];
-  const params = [];
-  if (status === 'active') {
-    where.push(`v.status IN (${ACTIVE_STATUSES.map(() => '?').join(',')})`);
-    params.push(...ACTIVE_STATUSES);
-  } else if (status && STATUSES.includes(status)) {
-    where.push('v.status = ?');
-    params.push(status);
-  }
-  if (q) {
-    where.push(`(v.reference_code LIKE ? OR v.patient_name LIKE ? OR v.patient_phone LIKE ? OR v.area LIKE ? OR v.address LIKE ?)`);
-    const like = `%${String(q).trim()}%`;
-    params.push(like, like, like, like, like);
-  }
-  const sql = `${VISIT_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+async function listVisitsForAdmin({ status, payment, service, provider, window, from, to, q, limit } = {}) {
+  const { where, rowLimit } = require('./adminLists');
+  const w = where()
+    .search(q, ['v.reference_code', 'v.patient_name', 'v.patient_phone', 'v.area', 'v.address'])
+    .equals('v.payment_status', payment)
+    .equals('v.service_id', service)
+    .equals('v.time_window', window)
+    .days('v.scheduled_date', from, to);
+  if (status === 'active') w.add(`v.status IN (${ACTIVE_STATUSES.map(() => '?').join(',')})`, ...ACTIVE_STATUSES);
+  else if (STATUSES.includes(status)) w.equals('v.status', status);
+  if (provider === 'none') w.add('v.provider_id IS NULL');
+  else w.equals('v.provider_id', provider);
+  const sql = `${VISIT_SELECT} ${w.sql()}
     ORDER BY CASE WHEN v.status IN ('requested') THEN 0 WHEN v.status IN ('confirmed','on_the_way','in_progress') THEN 1 ELSE 2 END,
-             v.scheduled_date ASC, v.created_at DESC LIMIT 200`;
-  const rows = await db.all(sql, ...params);
+             v.scheduled_date ASC, v.created_at DESC LIMIT ?`;
+  const rows = await db.all(sql, ...w.params, rowLimit(limit, 200));
+  const total = Number((await db.get(`SELECT COUNT(*) AS n FROM home_visits v ${w.sql()}`, ...w.params))?.n) || 0;
   const counts = {};
   for (const r of await db.all(`SELECT status, COUNT(*) AS c FROM home_visits GROUP BY status`)) {
     counts[r.status] = r.c;
   }
-  return { visits: rows.map(mapVisitForAdmin), counts };
+  return { visits: rows.map(mapVisitForAdmin), total, counts };
 }
 
 async function updateVisitByAdmin(visitId, body = {}) {

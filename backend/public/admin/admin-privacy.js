@@ -67,14 +67,11 @@
       <div class="panel">
         <div class="panel-head"><div><h3>Data requests</h3>
           <p>A permanent record of every copy and deletion. It holds a reference code, not the patient's name, so it stays after deletion.</p></div></div>
-        ${(data.requests || []).length ? `<div class="table-wrap"><table class="data-table">
+        ${(data.requests || []).length ? `<div id="pv-filters"></div>
+        <div class="table-wrap"><table class="data-table">
           <thead><tr><th>When</th><th>Request</th><th>Who asked</th><th>Reference</th><th>Details</th></tr></thead>
-          <tbody>${data.requests.map((r) => `<tr>
-            <td style="white-space:nowrap">${esc(fmt(r.created_at))}</td>
-            <td>${r.type === 'delete' ? '<span class="pill pill-critical">Deleted</span>' : '<span class="pill pill-stable">Copy of data</span>'}</td>
-            <td>${esc(who(r.requested_by))}</td>
-            <td><code>${esc(r.user_ref)}</code></td>
-            <td class="muted" style="font-size:0.8rem">${esc(r.summary || '')}</td></tr>`).join('')}</tbody></table></div>`
+          <tbody id="pv-rows"></tbody></table></div>
+        <p id="pv-foot"></p>`
           : '<p class="muted">No requests yet.</p>'}
       </div>
 
@@ -91,6 +88,29 @@
           <li class="todo">Have a lawyer review the privacy notice and Terms of Use for your organisation — this checklist is not legal advice</li>
         </ul>
       </div>`;
+
+    if ((data.requests || []).length) {
+      AdminFilters.local({
+        slot: el.querySelector('#pv-filters'),
+        foot: el.querySelector('#pv-foot'),
+        key: 'privacy',
+        items: data.requests,
+        fields: [
+          { key: 'q', type: 'search', label: 'Search reference or details', in: (r) => [r.user_ref, r.summary, who(r.requested_by)] },
+          { key: 'type', type: 'select', label: 'Request', options: [['', 'Copies and deletions'], ['copy', 'Copy of data'], ['delete', 'Deleted']], match: (r, v) => (r.type === 'delete') === (v === 'delete') },
+          { key: 'by', type: 'select', label: 'Who asked', options: [['', 'Asked by anyone'], ['patient', 'The patient'], ['admin', 'An admin']], match: (r, v) => String(r.requested_by || '').startsWith(v) },
+          { key: 'dates', type: 'dates', label: 'Any date', at: (r) => r.created_at },
+        ],
+        paint: (rows) => {
+          el.querySelector('#pv-rows').innerHTML = rows.map((r) => `<tr>
+            <td style="white-space:nowrap">${esc(fmt(r.created_at))}</td>
+            <td>${r.type === 'delete' ? '<span class="pill pill-critical">Deleted</span>' : '<span class="pill pill-stable">Copy of data</span>'}</td>
+            <td>${esc(who(r.requested_by))}</td>
+            <td><code>${esc(r.user_ref)}</code></td>
+            <td class="muted" style="font-size:0.8rem">${esc(r.summary || '')}</td></tr>`).join('') || '<tr><td colspan="5">No requests match</td></tr>';
+        },
+      });
+    }
 
     el.querySelector('#pv-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();

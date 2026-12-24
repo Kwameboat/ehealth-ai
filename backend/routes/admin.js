@@ -36,6 +36,8 @@ const { enforceAdminAccess, adminProfile, MODULES } = require('../services/admin
 const { recordActivity, activityLogger, listActivity, exportActivity, activityStats } = require('../services/adminActivity');
 const { adminRouter: whatsappAdminRouter } = require('./whatsapp-bridge');
 
+const adminLists = require('../services/adminLists');
+
 const router = express.Router();
 
 router.use(ensureAdminDatabase);
@@ -239,17 +241,9 @@ router.get('/dashboard', async (req, res) => {
   }
 });
 
+// Lists with filters: see services/adminLists.js.
 router.get('/users', async (req, res) => {
-  const search = (req.query.search || '').trim().toLowerCase();
-  let rows;
-  if (search) {
-    rows = await db.all(`SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
-         FROM users WHERE lower(email) LIKE ? OR lower(full_name) LIKE ?
-         ORDER BY created_at DESC LIMIT 100`, `%${search}%`, `%${search}%`);
-  } else {
-    rows = await db.all(`SELECT id, email, full_name, points_balance, is_active, created_at, updated_at
-         FROM users ORDER BY created_at DESC LIMIT 200`);
-  }
+  const { rows, total, stats } = await adminLists.users(req.query);
   res.json({
     users: rows.map((u) => ({
       id: u.id,
@@ -260,6 +254,8 @@ router.get('/users', async (req, res) => {
       createdAt: u.created_at,
       updatedAt: u.updated_at,
     })),
+    total,
+    stats,
   });
 });
 
@@ -318,7 +314,7 @@ router.get('/privacy', async (req, res) => {
   res.json({
     ...privacy.noticeContent(),
     stats: await privacy.consentStats(),
-    requests: await privacy.listReceipts(100),
+    requests: await privacy.listReceipts(500),
   });
 });
 
@@ -492,19 +488,13 @@ router.put('/point-rules/:id', async (req, res) => {
 });
 
 router.get('/transactions', async (req, res) => {
-  const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = await db.all(`SELECT t.*, u.email FROM point_transactions t
-       LEFT JOIN users u ON u.id = t.user_id
-       ORDER BY t.created_at DESC LIMIT ?`, limit);
-  res.json({ transactions: rows });
+  const { rows, ...rest } = await adminLists.transactions(req.query);
+  res.json({ transactions: rows, ...rest });
 });
 
 router.get('/usage', async (req, res) => {
-  const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
-  const rows = await db.all(`SELECT l.*, u.email FROM usage_logs l
-       LEFT JOIN users u ON u.id = l.user_id
-       ORDER BY l.created_at DESC LIMIT ?`, limit);
-  res.json({ usage: rows });
+  const { rows, ...rest } = await adminLists.usage(req.query);
+  res.json({ usage: rows, ...rest });
 });
 
 router.get('/settings', (req, res) => {
@@ -718,8 +708,7 @@ router.delete('/point-packages/:id', async (req, res) => {
 
 // All money coming in: points, home visits, medicine delivery (see services/adminPayments.js).
 router.get('/payments', async (req, res) => {
-  const { type, status, from, to, q, limit, offset } = req.query;
-  res.json(await require('../services/adminPayments').listPayments({ type, status, from, to, q, limit, offset }));
+  res.json(await require('../services/adminPayments').listPayments(req.query));
 });
 
 // What Paystack brought in: gross, Paystack's fees and net (see services/revenue.js).
@@ -733,8 +722,7 @@ router.get('/payments/revenue', async (req, res) => {
 });
 
 router.get('/payments/export.csv', async (req, res) => {
-  const { type, status, from, to, q } = req.query;
-  const csv = await require('../services/adminPayments').paymentsCsv({ type, status, from, to, q });
+  const csv = await require('../services/adminPayments').paymentsCsv(req.query);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="ehealth-payments-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send(csv);
@@ -902,12 +890,8 @@ router.delete('/doctors/:doctorId/availability/:slotId', async (req, res) => {
 });
 
 router.get('/consultations', async (req, res) => {
-  const rows = await db.all(`SELECT c.*, u.email, u.full_name AS patient_name, d.full_name AS doctor_name, d.specialty
-       FROM consultations c
-       JOIN users u ON u.id = c.user_id
-       JOIN doctors d ON d.id = c.doctor_id
-       ORDER BY c.scheduled_at DESC LIMIT 100`);
-  res.json({ consultations: rows });
+  const { rows, total } = await adminLists.consultations(req.query);
+  res.json({ consultations: rows, total });
 });
 
 router.post('/broadcasts', async (req, res) => {
@@ -926,16 +910,13 @@ router.post('/broadcasts', async (req, res) => {
 });
 
 router.get('/broadcasts', async (req, res) => {
-  const rows = await db.all(`SELECT id, title, message, recipient_count, created_at FROM health_broadcasts ORDER BY created_at DESC LIMIT 100`);
-  res.json({ broadcasts: rows });
+  const { rows, total } = await adminLists.broadcasts(req.query);
+  res.json({ broadcasts: rows, total });
 });
 
 router.get('/delivery-orders', async (req, res) => {
-  const rows = await db.all(`SELECT o.*, u.email, u.full_name AS patient_name
-       FROM wa_delivery_orders o
-       LEFT JOIN users u ON u.id = o.user_id
-       ORDER BY o.created_at DESC LIMIT 100`);
-  res.json({ orders: rows });
+  const { rows, ...rest } = await adminLists.deliveryOrders(req.query);
+  res.json({ orders: rows, ...rest });
 });
 
 router.patch('/consultations/:id', async (req, res) => {

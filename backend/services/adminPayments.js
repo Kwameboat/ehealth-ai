@@ -18,6 +18,7 @@ const TYPES = {
 };
 const STATUSES = ['paid', 'pending', 'failed', 'refund_due', 'refunded'];
 const PER_SOURCE_LIMIT = 2000;
+const CSV_ROWS = PER_SOURCE_LIMIT * 3;
 
 function parseJson(text) {
   try {
@@ -25,6 +26,22 @@ function parseJson(text) {
   } catch {
     return null;
   }
+}
+
+/** Ways to pay, for the filter. Paystack's channel is only saved with points payments. */
+const CHANNELS = {
+  mobile_money: 'Mobile money',
+  card: 'Card',
+  bank: 'Bank',
+  ussd: 'USSD',
+  visit: 'Paid at visit',
+  unknown: 'Not recorded',
+};
+
+function channelKey(data) {
+  const ch = String(data?.channel || '').toLowerCase();
+  if (ch === 'bank_transfer') return 'bank';
+  return CHANNELS[ch] ? ch : 'unknown';
 }
 
 /** How they paid, from Paystack's answer: "Mobile money (MTN)", "Card (visa ••4081)". */
@@ -51,9 +68,11 @@ function pointsStatus(s) {
   return 'pending';
 }
 
+const PAID_ORDER = ['paid', 'success', 'dispatched', 'delivered', 'completed'];
+
 function medicineStatus(s) {
   const v = String(s || '').toLowerCase();
-  if (['paid', 'success', 'dispatched', 'delivered', 'completed'].includes(v)) return 'paid';
+  if (PAID_ORDER.includes(v)) return 'paid';
   if (v === 'failed') return 'failed';
   if (v === 'refunded') return 'refunded';
   return 'pending';
@@ -74,7 +93,7 @@ function sinceClause(col, from, to, params) {
 
 async function pointRows(from, to) {
   const params = [];
-  const where = sinceClause('p.created_at', from, to, params);
+  const where = sinceClause("CASE WHEN p.status = 'success' THEN COALESCE(p.completed_at, p.created_at) ELSE p.created_at END", from, to, params);
   const rows = await db.all(
     `SELECT p.id, p.paystack_reference, p.amount_kobo, p.currency, p.points_to_credit, p.status,
             p.paystack_response, p.created_at, p.completed_at,
@@ -97,6 +116,7 @@ async function pointRows(from, to) {
       status: pointsStatus(r.status),
       method: 'Paystack',
       channel: channelLabel(data),
+      channelKey: channelKey(data),
       name: r.full_name || '',
       email: r.email || '',
       phone: r.phone || '',
@@ -110,7 +130,7 @@ async function pointRows(from, to) {
 
 async function homeVisitRows(from, to) {
   const params = [];
-  const where = sinceClause('v.created_at', from, to, params);
+  const where = sinceClause("CASE WHEN v.payment_status = 'paid' THEN v.updated_at ELSE v.created_at END", from, to, params);
   const rows = await db.all(
     `SELECT v.id, v.reference_code, v.paystack_reference, v.amount_kobo, v.currency, v.payment_method,
             v.payment_status, v.status, v.patient_name, v.patient_phone, v.created_at, v.updated_at,
@@ -134,6 +154,7 @@ async function homeVisitRows(from, to) {
       status: r.payment_status === 'paid' ? 'paid' : r.payment_status,
       method: online ? 'Paystack' : 'Paid at visit',
       channel: '',
+      channelKey: online ? 'unknown' : 'visit',
       name: r.patient_name || r.full_name || '',
       email: r.email || '',
       phone: r.patient_phone || '',
@@ -147,7 +168,7 @@ async function homeVisitRows(from, to) {
 
 async function medicineRows(from, to) {
   const params = [];
-  const where = sinceClause('o.created_at', from, to, params);
+  const where = sinceClause(`CASE WHEN LOWER(o.status) IN (${PAID_ORDER.map((v) => `'${v}'`).join(', ')}) THEN COALESCE(o.completed_at, o.created_at) ELSE o.created_at END`, from, to, params);
   const rows = await db.all(
     `SELECT o.id, o.paystack_reference, o.amount_kobo, o.currency, o.status, o.medication_name,
             o.created_at, o.completed_at, u.email, u.full_name, u.phone
@@ -168,6 +189,7 @@ async function medicineRows(from, to) {
       status,
       method: 'Paystack',
       channel: '',
+      channelKey: 'unknown',
       name: r.full_name || '',
       email: r.email || '',
       phone: r.phone || '',
@@ -207,12 +229,32 @@ function totals(all) {
   return out;
 }
 
+const SORTS = {
+  newest: (a, b) => String(b.paidAt || b.createdAt).localeCompare(String(a.paidAt || a.createdAt)),
+  oldest: (a, b) => String(a.paidAt || a.createdAt).localeCompare(String(b.paidAt || b.createdAt)),
+  largest: (a, b) => b.amountMinor - a.amountMinor,
+  smallest: (a, b) => a.amountMinor - b.amountMinor,
+};
+
+async function fetchRows(from, to) {
+  return (await Promise.all([pointRows(from, to), homeVisitRows(from, to), medicineRows(from, to)])).flat().sort(SORTS.newest);
+}
+
+/** An amount typed in the filter ("50" or "50.50"), in pesewas; null when empty or not a number. */
+function minorOrNull(v) {
+  const n = parseFloat(String(v ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+}
+
 /**
  * The list for Admin → Payments.
- * Filters: type (points | home_visit | medicine), status, from / to (YYYY-MM-DD), q (name,
- * email, phone or reference). Totals cover the date range, before the other filters.
+ * Filters: type (points | home_visit | medicine), status, channel, from / to (YYYY-MM-DD, by the
+ * date shown: when paid, else when started), min / max amount, q (name, email, phone, reference
+ * or description) and sort.
+ * `summary` ignores the filters, apart from `summary.all` and `byType` which follow the dates;
+ * `matching` adds up exactly the filtered list.
  */
-async function listPayments({ type, status, from, to, q, limit = 200, offset = 0 } = {}) {
+async function listPayments({ type, status, channel, from, to, min, max, q, sort, limit = 200, offset = 0 } = {}, maxRows = 1000) {
   const fromIso = /^\d{4}-\d{2}-\d{2}$/.test(String(from || '')) ? `${from}T00:00:00.000Z` : null;
   let toIso = null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(to || ''))) {
@@ -220,29 +262,41 @@ async function listPayments({ type, status, from, to, q, limit = 200, offset = 0
     d.setUTCDate(d.getUTCDate() + 1);
     toIso = d.toISOString();
   }
-  const sources = [];
-  if (!type || type === 'points') sources.push(pointRows(fromIso, toIso));
-  if (!type || type === 'home_visit') sources.push(homeVisitRows(fromIso, toIso));
-  if (!type || type === 'medicine') sources.push(medicineRows(fromIso, toIso));
-  const all = (await Promise.all(sources)).flat();
-  all.sort((a, b) => String(b.paidAt || b.createdAt).localeCompare(String(a.paidAt || a.createdAt)));
-
+  const all = await fetchRows(fromIso, toIso);
   const summary = totals(all);
-  let rows = all;
-  if (status && STATUSES.includes(status)) rows = rows.filter((p) => p.status === status);
-  const needle = String(q || '').trim().toLowerCase();
-  if (needle) {
-    rows = rows.filter((p) =>
-      [p.name, p.email, p.phone, p.reference, p.description].some((v) => String(v || '').toLowerCase().includes(needle))
-    );
+  if (fromIso || toIso) {
+    // Today, 7 days and this month stay true whatever dates are chosen.
+    const d = new Date();
+    const week = startOfDayUtc(new Date(d.getTime() - 6 * 86400000));
+    const month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
+    const recent = totals(await fetchRows(week < month ? week : month, null));
+    Object.assign(summary, { today: recent.today, week: recent.week, month: recent.month });
   }
-  const lim = Math.min(Math.max(parseInt(limit, 10) || 200, 1), 1000);
+
+  const minMinor = minorOrNull(min);
+  const maxMinor = minorOrNull(max);
+  const needle = String(q || '').trim().toLowerCase();
+  const rows = all.filter(
+    (p) =>
+      (!TYPES[type] || p.type === type) &&
+      (!STATUSES.includes(status) || p.status === status) &&
+      (!CHANNELS[channel] || p.channelKey === channel) &&
+      (minMinor === null || p.amountMinor >= minMinor) &&
+      (maxMinor === null || p.amountMinor <= maxMinor) &&
+      (!needle ||
+        [p.name, p.email, p.phone, p.reference, p.description].some((v) => String(v || '').toLowerCase().includes(needle)))
+  );
+  if (sort !== 'newest' && Object.hasOwn(SORTS, sort)) rows.sort(SORTS[sort]);
+  const matched = totals(rows);
+  const lim = Math.min(Math.max(parseInt(limit, 10) || 200, 1), maxRows);
   const off = Math.max(parseInt(offset, 10) || 0, 0);
   return {
     payments: rows.slice(off, off + lim),
     total: rows.length,
     summary,
+    matching: { paid: matched.all, paidCount: matched.counts.paid },
     types: TYPES,
+    channels: CHANNELS,
     generatedAt: now(),
   };
 }
@@ -315,7 +369,7 @@ function csvCell(v) {
 
 /** The filtered list as a spreadsheet (CSV), for accounts. */
 async function paymentsCsv(filters) {
-  const { payments } = await listPayments({ ...filters, limit: 1000 });
+  const { payments } = await listPayments({ ...filters, limit: CSV_ROWS, offset: 0 }, CSV_ROWS);
   const head = ['Date', 'Paid at', 'Type', 'Description', 'Name', 'Email', 'Phone', 'Amount', 'Currency', 'Status', 'Method', 'Channel', 'Reference'];
   const lines = payments.map((p) =>
     [

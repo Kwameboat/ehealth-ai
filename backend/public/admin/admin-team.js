@@ -205,12 +205,14 @@
           <h3>${state.admins.length} team member${state.admins.length === 1 ? '' : 's'}</h3>
           <span class="muted" style="font-size:0.8rem">${owners} owner${owners === 1 ? '' : 's'} · <strong>View</strong> = can look · <strong>Manage</strong> = can change</span>
         </div>
+        <div id="tm-filters"></div>
         <div class="table-wrap">
           <table class="data-table tm-table">
             <thead><tr><th>Name</th><th>Role</th><th>Access</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead>
-            <tbody>${state.admins.map(rowHtml).join('')}</tbody>
+            <tbody id="tm-rows"></tbody>
           </table>
         </div>
+        <p id="tm-foot"></p>
       </div>`;
     bind(el);
   }
@@ -326,6 +328,38 @@
       bindEditor(el);
       el.querySelector('#tm-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
+    AdminFilters.local({
+      slot: el.querySelector('#tm-filters'),
+      foot: el.querySelector('#tm-foot'),
+      key: 'team',
+      items: state.admins,
+      fields: [
+        { key: 'q', type: 'search', label: 'Search name, username or email', in: (a) => [a.fullName, a.username, a.email] },
+        { key: 'role', type: 'select', label: 'Role', options: [['', 'All roles'], ['owner', 'Owner'], ['staff', 'Staff']], match: (a, v) => (a.role === 'owner') === (v === 'owner') },
+        {
+          key: 'module',
+          type: 'select',
+          label: 'Can open',
+          options: [['', 'Access to anything'], ...state.modules.map((m) => [m.key, `Can open ${m.label}`])],
+          match: (a, v) => a.role === 'owner' || ['view', 'manage'].includes(a.permissions?.[v]),
+        },
+        {
+          key: 'status',
+          type: 'select',
+          label: 'Status',
+          options: [['', 'Any status'], ['on', 'Active'], ['password', 'Needs to set password'], ['off', 'Turned off']],
+          match: (a, v) => (!a.isActive ? 'off' : a.mustChangePassword ? 'password' : 'on') === v,
+        },
+      ],
+      paint: (rows) => {
+        el.querySelector('#tm-rows').innerHTML = rows.map(rowHtml).join('') || '<tr><td colspan="6">No team members match</td></tr>';
+        bindRows(el);
+      },
+    });
+    bindEditor(el);
+  }
+
+  function bindRows(el) {
     const find = (id) => state.admins.find((a) => a.id === id);
     el.querySelectorAll('.tm-edit').forEach((b) => {
       b.onclick = () => {
@@ -380,7 +414,6 @@
         }
       };
     });
-    bindEditor(el);
   }
 
   async function reload(el) {
