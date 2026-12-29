@@ -96,6 +96,33 @@ export default function MedicalChatScreen({ navigation, route }) {
   const handleSendRef = useRef(null);
   const [failedPayload, setFailedPayload] = useState(null);
   const listRef = useRef(null);
+  // Follow new messages only while the person is at the bottom of the chat. Content also changes
+  // size while they read (Listen button, more messages loading as they scroll up, pictures):
+  // that must not pull them back down.
+  const atBottomRef = useRef(true);
+  const autoScrollUntilRef = useRef(0);
+  const lastCountRef = useRef(messages.length);
+  const [showJump, setShowJump] = useState(false);
+  const [unseenReply, setUnseenReply] = useState(false);
+
+  const scrollToLatest = (animated = true) => {
+    atBottomRef.current = true;
+    autoScrollUntilRef.current = Date.now() + 700;
+    setShowJump(false);
+    setUnseenReply(false);
+    listRef.current?.scrollToEnd({ animated });
+  };
+
+  const onListScroll = (e) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const fromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    const atBottom = fromBottom < 120;
+    // While the app scrolls down itself, the in-between positions are not the person scrolling away.
+    if (!atBottom && Date.now() < autoScrollUntilRef.current) return;
+    atBottomRef.current = atBottom;
+    setShowJump((v) => (v === !atBottom ? v : !atBottom));
+    if (atBottom) setUnseenReply(false);
+  };
 
   const voice = useChatVoiceInput({
     onTranscript: (text) => setInput(text),
@@ -132,7 +159,16 @@ export default function MedicalChatScreen({ navigation, route }) {
   }, [messages, historyLoaded, uid]);
 
   useEffect(() => {
-    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+    const added = messages.length > lastCountRef.current;
+    lastCountRef.current = messages.length;
+    const last = messages[messages.length - 1];
+    // They just sent something: always show it. A reply: follow it only if they were at the bottom.
+    const follow = (added && last?.role === 'user') || atBottomRef.current;
+    if (!follow) {
+      if (added && last?.role === 'assistant') setUnseenReply(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => scrollToLatest(true), 100);
     return () => clearTimeout(timer);
   }, [messages, isLoading]);
 
@@ -515,6 +551,7 @@ export default function MedicalChatScreen({ navigation, route }) {
           keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}
         >
           <ResponsiveContainer maxWidth={r.contentMaxWidth} style={styles.flex}>
+            <View style={styles.flex}>
             <FlatList
               ref={listRef}
               data={messages}
@@ -524,8 +561,27 @@ export default function MedicalChatScreen({ navigation, route }) {
                 styles.list,
                 { paddingHorizontal: r.horizontalPadding },
               ]}
-              onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+              onScroll={onListScroll}
+              scrollEventThrottle={32}
+              onContentSizeChange={() => {
+                if (atBottomRef.current) {
+                  autoScrollUntilRef.current = Date.now() + 700;
+                  listRef.current?.scrollToEnd({ animated: false });
+                }
+              }}
             />
+
+            {showJump && (
+              <TouchableOpacity
+                style={styles.jumpBtn}
+                onPress={() => scrollToLatest(true)}
+                accessibilityLabel={unseenReply ? 'New reply: go to the latest message' : 'Go to the latest message'}
+              >
+                <Ionicons name="arrow-down" size={16} color="#fff" />
+                <Text style={styles.jumpText}>{unseenReply ? 'New reply' : 'Latest'}</Text>
+              </TouchableOpacity>
+            )}
+            </View>
 
             {isLoading && (
               <View style={[styles.typing, { paddingHorizontal: r.horizontalPadding }]}>
@@ -688,6 +744,24 @@ const createStyles = (med) =>
   onlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: med.success },
   onlineLabel: { fontSize: 11, color: med.success },
   list: { paddingVertical: 16, paddingBottom: 8 },
+  jumpBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: med.primary,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  jumpText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   messageRow: { flexDirection: 'row', marginBottom: 14, width: '100%' },
   rowUser: { alignSelf: 'flex-end' },
   rowAssistant: { alignSelf: 'flex-start' },
